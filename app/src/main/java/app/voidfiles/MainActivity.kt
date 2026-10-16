@@ -79,6 +79,8 @@ class MainActivity : FragmentActivity() {
     override fun onStop() {
         super.onStop()
         vm.inForeground = false
+        // Keep the home screen widget's storage figure current.
+        app.voidfiles.widget.StorageWidget.updateAll(this)
         // The vault locks as soon as the app leaves the screen.
         if (!isChangingConfigurations) vm.lockVault()
     }

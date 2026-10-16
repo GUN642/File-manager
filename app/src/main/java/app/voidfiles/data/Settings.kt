@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -33,6 +34,9 @@ enum class Accent(val label: String, val argb: Long) {
 enum class SortBy(val label: String) { NAME("Name"), DATE("Datum"), SIZE("Größe"), TYPE("Typ") }
 
 enum class ViewMode { LIST, GRID }
+
+/** Sort order remembered for one folder. */
+data class FolderSort(val sortBy: SortBy, val ascending: Boolean)
 
 data class CloudRoot(val uri: String, val label: String) {
     fun encode() = "$label\u0000$uri"
@@ -67,6 +71,14 @@ data class AppSettings(
     /** Ordered folder paths shown under "Schnellzugriff". */
     val quickAccess: List<String> = emptyList(),
     val cloudRoots: List<CloudRoot> = emptyList(),
+    /** Starred files (absolute paths), shown under "Favoriten". */
+    val favorites: List<String> = emptyList(),
+    /** Per-folder sort orders, keyed by folder path. */
+    val folderSorts: Map<String, FolderSort> = emptyMap(),
+    /** Trash entries older than this many days are removed automatically (0 = never). */
+    val trashDays: Int = 30,
+    /** Red dot for files added since the last visit of a folder. */
+    val newDots: Boolean = true,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -93,6 +105,10 @@ class SettingsRepository(private val context: Context) {
         val bookmarks = stringSetPreferencesKey("bookmarks")
         val quickAccess = stringPreferencesKey("quick_access")
         val cloudRoots = stringSetPreferencesKey("cloud_roots")
+        val favorites = stringSetPreferencesKey("favorites")
+        val folderSorts = stringSetPreferencesKey("folder_sorts")
+        val trashDays = intPreferencesKey("trash_days")
+        val newDots = booleanPreferencesKey("new_dots")
     }
 
     private inline fun <reified T : Enum<T>> Preferences.enum(key: Preferences.Key<String>, default: T): T =
@@ -121,6 +137,10 @@ class SettingsRepository(private val context: Context) {
             quickAccess = p[K.quickAccess]?.split('\n')?.filter { it.isNotBlank() }
                 ?: (Storage.defaultQuickPaths() + (p[K.bookmarks] ?: emptySet()).sorted()).distinct(),
             cloudRoots = (p[K.cloudRoots] ?: emptySet()).mapNotNull { CloudRoot.decode(it) }.sortedBy { it.label.lowercase() },
+            favorites = (p[K.favorites] ?: emptySet()).sortedBy { it.substringAfterLast('/').lowercase() },
+            folderSorts = (p[K.folderSorts] ?: emptySet()).mapNotNull { decodeSort(it) }.toMap(),
+            trashDays = p[K.trashDays] ?: d.trashDays,
+            newDots = p[K.newDots] ?: d.newDots,
         )
     }
 
@@ -167,6 +187,31 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun resetQuickAccess() = context.dataStore.edit { it.remove(K.quickAccess) }
+
+    private fun decodeSort(s: String): Pair<String, FolderSort>? {
+        val parts = s.split('\u0000')
+        if (parts.size != 3) return null
+        val by = SortBy.entries.firstOrNull { it.name == parts[1] } ?: return null
+        return parts[0] to FolderSort(by, parts[2] == "1")
+    }
+
+    /** Remembers [sort] for [folder]; null forgets it (the folder follows the global order again). */
+    suspend fun setFolderSort(folder: String, sort: FolderSort?) = context.dataStore.edit {
+        val rest = (it[K.folderSorts] ?: emptySet()).filterNot { e -> e.startsWith(folder + "\u0000") }.toSet()
+        it[K.folderSorts] = if (sort == null) rest else rest + "$folder\u0000${sort.sortBy.name}\u0000${if (sort.ascending) "1" else "0"}"
+    }
+
+    suspend fun toggleFavorite(path: String) = context.dataStore.edit {
+        val cur = it[K.favorites] ?: emptySet()
+        it[K.favorites] = if (path in cur) cur - path else cur + path
+    }
+
+    suspend fun removeFavorite(path: String) = context.dataStore.edit {
+        it[K.favorites] = (it[K.favorites] ?: emptySet()) - path
+    }
+
+    suspend fun setTrashDays(v: Int) = context.dataStore.edit { it[K.trashDays] = v }
+    suspend fun setNewDots(v: Boolean) = context.dataStore.edit { it[K.newDots] = v }
 
     suspend fun addCloudRoot(root: CloudRoot) = context.dataStore.edit {
         val cur = (it[K.cloudRoots] ?: emptySet()).filterNot { s -> CloudRoot.decode(s)?.uri == root.uri }.toSet()

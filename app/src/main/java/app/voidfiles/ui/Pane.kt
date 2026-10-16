@@ -18,6 +18,10 @@ class Pane(initial: Node) {
     var selection by mutableStateOf<Set<String>>(emptySet())
     var search by mutableStateOf<SearchState?>(null)
 
+    /** Files modified after this time are marked "new" (0 = first visit, nothing marked). */
+    var newSince by mutableStateOf(0L)
+    var visitedId: String? = null
+
     var loadJob: Job? = null
     var searchJob: Job? = null
 

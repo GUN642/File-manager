@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.Usb
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.outlined.Eject
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Folder
@@ -180,6 +181,16 @@ fun Drawer(
                     Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
                 )
                 DrawerItem("Standard wiederherstellen", Icons.Outlined.Restore) { vm.update { resetQuickAccess() } }
+            }
+
+            if (settings.favorites.isNotEmpty()) {
+                Section("Favoriten")
+                settings.favorites.forEach { path ->
+                    val name = path.substringAfterLast('/')
+                    DrawerItem(name, Icons.Rounded.Star, onLongClick = { vm.update { removeFavorite(path) } }) {
+                        vm.openFavorite(path); close()
+                    }
+                }
             }
 
             Section("Cloud")

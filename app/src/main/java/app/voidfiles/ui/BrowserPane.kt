@@ -68,6 +68,8 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -141,7 +143,7 @@ fun BrowserPane(
             },
     ) {
         if (pane.selection.isNotEmpty()) {
-            SelectionHeader(vm, pane, launcher, compact, onDialog, transferTarget, targetLabel)
+            SelectionHeader(vm, pane, settings, launcher, compact, onDialog, transferTarget, targetLabel)
         } else {
             PaneHeader(vm, pane, settings, active, compact, launcher, onMenu, onDialog)
         }
@@ -304,6 +306,7 @@ private fun Breadcrumbs(vm: MainViewModel, pane: Pane) {
 private fun SelectionHeader(
     vm: MainViewModel,
     pane: Pane,
+    settings: AppSettings,
     launcher: Launcher,
     compact: Boolean,
     onDialog: (Dlg) -> Unit,
@@ -347,6 +350,13 @@ private fun SelectionHeader(
                     }
                     if (selected.any { !it.isDirectory }) {
                         MenuItem("In Tresor verschieben", Icons.Outlined.Lock) { more = false; onDialog(Dlg.MoveToVault(pane, selected)) }
+                    }
+                    val favFiles = selected.filter { it is LocalNode && !it.isDirectory }
+                    if (favFiles.isNotEmpty()) {
+                        val allFav = favFiles.all { it.id in settings.favorites }
+                        MenuItem(if (allFav) "Aus Favoriten entfernen" else "Zu Favoriten", if (allFav) Icons.Rounded.Star else Icons.Outlined.StarBorder) {
+                            more = false; vm.toggleFavorite(favFiles); vm.clearSelection(pane)
+                        }
                     }
                     val images = selected.filter { app.voidfiles.data.ImageTools.isImage(it) }
                     if (images.isNotEmpty()) {
@@ -428,6 +438,9 @@ private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, co
     // Swiping rows sideways would fight with drag-to-select, so it pauses while a selection is active.
     val swipe = settings.swipeGestures && pane.selection.isEmpty()
     val listKey = pane.current.id + ":" + pane.search?.kind
+    val favorites = remember(settings.favorites) { settings.favorites.toHashSet() }
+    // Only after a first visit, and not in search results, so the dots really mean "new since last time".
+    val markNew = settings.newDots && pane.newSince > 0 && pane.search == null
     when {
         pane.error != null && pane.search == null -> EmptyState("Kein Zugriff", pane.error ?: "")
         items.isEmpty() && !pane.loading && pane.search?.running != true ->
@@ -482,6 +495,7 @@ private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, co
                                     node, node.id in pane.selection, settings.thumbnails, compact,
                                     subtitle = "${formatSize(node.size)}  ·  ${timeOf(node.lastModified)}  ·  ${parentHint(node)}",
                                     onClick = { vm.openNode(pane, node) },
+                                    favorite = node.id in favorites,
                                 )
                             }
                         }
@@ -493,6 +507,8 @@ private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, co
                                 node, node.id in pane.selection, settings.thumbnails, compact,
                                 subtitle = if (pane.search != null) parentHint(node) else null,
                                 onClick = { vm.openNode(pane, node) },
+                                favorite = node.id in favorites,
+                                isNew = markNew && node.lastModified > pane.newSince,
                             )
                         }
                     }
@@ -670,6 +686,8 @@ private fun FileRow(
     subtitle: String?,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    favorite: Boolean = false,
+    isNew: Boolean = false,
 ) {
     val c = VoidTheme.colors
     Row(
@@ -691,13 +709,24 @@ private fun FileRow(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                app.voidfiles.data.Names.display(node.name),
-                color = c.text,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (node.isDirectory) FontWeight.Medium else FontWeight.Normal),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (isNew) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(c.accent))
+                    Spacer(Modifier.width(7.dp))
+                }
+                Text(
+                    app.voidfiles.data.Names.display(node.name),
+                    color = c.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = if (node.isDirectory) FontWeight.Medium else FontWeight.Normal),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (favorite) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Rounded.Star, "Favorit", tint = c.accent, modifier = Modifier.size(15.dp))
+                }
+            }
             val meta = subtitle ?: if (node.isDirectory) formatDate(node.lastModified)
             else "${formatSize(node.size)}  ·  ${formatDate(node.lastModified)}"
             Text(meta, style = MaterialTheme.typography.labelSmall, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)

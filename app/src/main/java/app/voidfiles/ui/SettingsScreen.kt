@@ -125,6 +125,18 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
                 vm.update { setSwipeGestures(v) }
             }
             Toggle("Papierkorb verwenden", "Gelöschte Dateien zuerst in den Papierkorb", s.useTrash) { v -> vm.update { setUseTrash(v) } }
+            if (s.useTrash) {
+                Label("Papierkorb automatisch leeren", Modifier.padding(top = 6.dp, bottom = 6.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0 to "Nie", 7 to "7 Tage", 30 to "30 Tage", 90 to "90 Tage").forEach { (days, label) ->
+                        Pill(label, s.trashDays == days, { vm.update { setTrashDays(days) } })
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            Toggle("\"Neu\"-Punkte", "Roter Punkt an Dateien, die seit dem letzten Besuch eines Ordners dazugekommen sind", s.newDots) { v ->
+                vm.update { setNewDots(v) }
+            }
 
             Group("Zwei Fenster")
             Toggle("Hochformat: zweites Fenster", "Zur Seite wischen wechselt zwischen zwei Fenstern; ausgewählte Dateien per Pfeil ins andere Fenster kopieren/verschieben", s.dualPortrait) { v ->

@@ -29,6 +29,7 @@ import app.voidfiles.data.ArchiveBrowser
 import app.voidfiles.data.ArchiveItem
 import app.voidfiles.data.ArchiveListing
 import app.voidfiles.data.FileInfo
+import app.voidfiles.data.FolderSort
 import app.voidfiles.data.ImageJob
 import app.voidfiles.data.ImageTools
 import app.voidfiles.data.Names
@@ -167,6 +168,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val fs = FileSystem(app)
     private val repo = SettingsRepository(app)
     private val trash = Trash(app)
+    /** Background music / audio book player (mini player + notification). */
+    val audio = app.voidfiles.media.AudioPlayer(app)
+
+    // Must exist before the init blocks below call reload().
+    private val visits = app.getSharedPreferences("folder_visits", android.content.Context.MODE_PRIVATE)
 
     val settings: StateFlow<AppSettings> = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     private val current: AppSettings get() = settings.value
@@ -234,10 +240,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 val prev = last
                 last = s
                 if (prev == null || prev.showHidden != s.showHidden || prev.sortBy != s.sortBy ||
-                    prev.sortAscending != s.sortAscending || prev.foldersFirst != s.foldersFirst
+                    prev.sortAscending != s.sortAscending || prev.foldersFirst != s.foldersFirst ||
+                    prev.folderSorts != s.folderSorts
                 ) {
-                    left.shown = arrange(left.raw)
-                    right.shown = arrange(right.raw)
+                    left.shown = arrange(left.raw, left.current)
+                    right.shown = arrange(right.raw, right.current)
                 }
             }
         }
@@ -246,8 +253,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         right.stack = start
         reload(left)
         reload(right)
+        audio.reconnect()
         viewModelScope.launch {
-            if (repo.settings.first().autoUpdateCheck) checkForUpdates(manual = false)
+            val s = repo.settings.first()
+            if (s.autoUpdateCheck) checkForUpdates(manual = false)
+            // Old trash entries are cleaned up once per start.
+            if (s.trashDays > 0) withContext(Dispatchers.IO) {
+                val limit = System.currentTimeMillis() - s.trashDays * 24L * 60 * 60 * 1000
+                runCatching { trash.entries().filter { it.deletedAt < limit }.forEach { trash.deleteForever(it) } }
+            }
         }
     }
 
@@ -311,6 +325,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        audio.release()
         runCatching { getApplication<Application>().unregisterReceiver(mediaReceiver) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             (volumeCallback as? StorageManager.StorageVolumeCallback)?.let { cb ->
@@ -445,16 +460,71 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ listing & navigation
 
-    private fun arrange(list: List<Node>): List<Node> {
+    // ------------------------------------------------------------------ favorites
+
+    fun isFavorite(node: Node) = node is LocalNode && node.file.absolutePath in current.favorites
+
+    fun toggleFavorite(nodes: List<Node>) {
+        val files = nodes.filterIsInstance<LocalNode>().filterNot { it.isDirectory }
+        if (files.isEmpty()) {
+            message("Nur lokale Dateien können Favoriten werden"); return
+        }
+        val adding = files.any { it.file.absolutePath !in current.favorites }
+        viewModelScope.launch {
+            for (f in files) {
+                val isFav = f.file.absolutePath in current.favorites
+                if (adding != isFav) repo.toggleFavorite(f.file.absolutePath)
+            }
+        }
+        message(if (adding) "Zu Favoriten hinzugefügt" else "Aus Favoriten entfernt")
+    }
+
+    fun openFavorite(path: String) {
+        val f = File(path)
+        if (!f.exists()) {
+            message("Datei nicht mehr vorhanden – aus Favoriten entfernt")
+            viewModelScope.launch { repo.removeFavorite(path) }
+            return
+        }
+        val node = LocalNode.of(f)
+        if (current.internalViewer && previewKindOf(node) != null && !Archives.isArchive(node.name)) {
+            openViewer(node, listOf(node))
+        } else {
+            events.trySend(UiEvent.Open(node))
+        }
+    }
+
+    /** Sort order for [folder]: its own remembered order, otherwise the global one. */
+    fun sortFor(folder: Node?): FolderSort =
+        (folder as? LocalNode)?.let { current.folderSorts[it.file.absolutePath] }
+            ?: FolderSort(current.sortBy, current.sortAscending)
+
+    fun hasFolderSort(folder: Node?): Boolean = (folder as? LocalNode)?.file?.absolutePath in current.folderSorts
+
+    /** Changes the sort order – for [pane]'s folder only, or globally (which also clears the folder's own order). */
+    fun setSort(pane: Pane, by: SortBy, ascending: Boolean, folderOnly: Boolean) {
+        val folder = pane.current as? LocalNode
+        viewModelScope.launch {
+            if (folderOnly && folder != null) {
+                repo.setFolderSort(folder.file.absolutePath, FolderSort(by, ascending))
+            } else {
+                if (folder != null) repo.setFolderSort(folder.file.absolutePath, null)
+                repo.setSort(by, ascending)
+            }
+        }
+    }
+
+    private fun arrange(list: List<Node>, folder: Node? = null): List<Node> {
         val s = current
+        val order = sortFor(folder)
         val filtered = if (s.showHidden) list else list.filterNot { it.isHidden }
-        val cmp: Comparator<Node> = when (s.sortBy) {
+        val cmp: Comparator<Node> = when (order.sortBy) {
             SortBy.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
             SortBy.DATE -> compareBy<Node> { it.lastModified }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
             SortBy.SIZE -> compareBy<Node> { it.size }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
             SortBy.TYPE -> compareBy<Node> { it.extension }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
         }
-        val ordered = if (s.sortAscending) cmp else cmp.reversed()
+        val ordered = if (order.ascending) cmp else cmp.reversed()
         val finalCmp = if (s.foldersFirst) compareBy<Node> { !it.isDirectory }.then(ordered) else ordered
         return filtered.sortedWith(finalCmp)
     }
@@ -464,12 +534,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         pane.loadJob?.cancel()
         val dir = pane.current
         pane.loading = true
+        // "New" dots: remember when this folder was last opened (a plain refresh keeps the old mark).
+        if (pane.visitedId != dir.id) {
+            pane.visitedId = dir.id
+            val path = (dir as? LocalNode)?.file?.absolutePath
+            pane.newSince = if (path != null) visits.getLong(path, 0L) else 0L
+            if (path != null) visits.edit().putLong(path, System.currentTimeMillis()).apply()
+        }
         pane.loadJob = viewModelScope.launch {
             val result = withContext(Dispatchers.IO) { runCatching { fs.list(dir) } }
             if (pane.current.id != dir.id) return@launch
             result.onSuccess {
                 pane.raw = it
-                pane.shown = arrange(it)
+                pane.shown = arrange(it, dir)
                 pane.error = null
                 pane.selection = pane.selection.filterTo(HashSet()) { id -> it.any { n -> n.id == id } }
             }.onFailure {
@@ -491,6 +568,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             toggleSelect(pane, node); return
         }
         if (!node.isDirectory) {
+            if (current.internalViewer && node.mimeType.startsWith("audio/")) {
+                // Audio plays in the background; the folder's other audio files become the playlist.
+                val playlist = pane.visible.filter { !it.isDirectory && it.mimeType.startsWith("audio/") }
+                audio.play(playlist.ifEmpty { listOf(node) }, node)
+                return
+            }
             if (current.internalViewer && !Archives.isArchive(node.name) && previewKindOf(node) != null) {
                 openViewer(node, pane.visible)
             } else {

@@ -237,9 +237,18 @@ fun SortDialog(
     onFoldersFirst: (Boolean) -> Unit,
     onViewMode: (ViewMode) -> Unit,
     onShowHidden: (Boolean) -> Unit,
+    /** null when the folder can't keep its own order (e.g. cloud folders). */
+    folderOnly: Boolean? = null,
+    onFolderOnly: (Boolean) -> Unit = {},
 ) {
     VoidDialog("Ansicht", onDismiss, null, {}, dismissText = "Fertig") {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (folderOnly != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Pill("Alle Ordner", !folderOnly, { onFolderOnly(false) })
+                    Pill("Nur dieser Ordner", folderOnly, { onFolderOnly(true) })
+                }
+            }
             Label("Sortieren nach")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SortBy.entries.forEach { s -> Pill(s.label, s == sortBy, { onSort(s, ascending) }) }

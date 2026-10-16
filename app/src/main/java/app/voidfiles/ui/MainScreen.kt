@@ -42,6 +42,10 @@ import androidx.compose.material.icons.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.SaveAlt
 import androidx.compose.material.icons.outlined.SyncAlt
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -240,18 +244,30 @@ fun MainScreen(vm: MainViewModel, settings: AppSettings) {
         ) {
             dlg = null; vm.moveToVault(d.pane, d.nodes)
         }
-        is Dlg.Sort -> SortDialog(
-            sortBy = settings.sortBy,
-            ascending = settings.sortAscending,
+        is Dlg.Sort -> {
+            val folder = d.pane.current
+            val local = folder is app.voidfiles.data.LocalNode
+            var folderOnly by remember(folder.id) { mutableStateOf(vm.hasFolderSort(folder)) }
+            val order = vm.sortFor(folder)
+            SortDialog(
+            sortBy = order.sortBy,
+            ascending = order.ascending,
             foldersFirst = settings.foldersFirst,
             viewMode = settings.viewMode,
             showHidden = settings.showHidden,
             onDismiss = { dlg = null },
-            onSort = { by, asc -> vm.update { setSort(by, asc) } },
+            onSort = { by, asc -> vm.setSort(d.pane, by, asc, folderOnly) },
+            folderOnly = if (local) folderOnly else null,
+            onFolderOnly = { v ->
+                folderOnly = v
+                // Switching applies the order currently shown to the chosen scope.
+                vm.setSort(d.pane, order.sortBy, order.ascending, v)
+            },
             onFoldersFirst = { v -> vm.update { setFoldersFirst(v) } },
             onViewMode = { v -> vm.update { setViewMode(v) } },
             onShowHidden = { v -> vm.update { setShowHidden(v) } },
-        )
+            )
+        }
     }
     vm.pendingTransfer?.let { ConflictDialog(it) { policy -> vm.resolveConflict(policy) } }
     vm.pendingRepair?.let { r ->
@@ -345,6 +361,7 @@ private fun FilesLayout(
                 vm.op?.let { OpCard(it) { vm.cancelOp() } }
             }
             vm.incomingShare?.let { items -> ShareBar(vm, items) }
+            if (vm.audio.title != null) MiniPlayer(vm.audio)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val clip = vm.clipboard
                 if (clip != null && vm.incomingShare == null) {
@@ -371,6 +388,61 @@ private fun FilesLayout(
             }
         }
     }
+}
+
+/** Music / audio book player bar; playback continues in the background with a notification. */
+@Composable
+private fun MiniPlayer(player: app.voidfiles.media.AudioPlayer) {
+    val c = VoidTheme.colors
+    var progress by remember { mutableStateOf(0f) }
+    var time by remember { mutableStateOf("") }
+    LaunchedEffect(player.title, player.isPlaying) {
+        while (true) {
+            val d = player.duration
+            val p = player.position
+            progress = if (d > 0) (p.toFloat() / d).coerceIn(0f, 1f) else 0f
+            time = if (d > 0) "${clock(p)} / ${clock(d)}" else ""
+            if (!player.isPlaying) break
+            kotlinx.coroutines.delay(500)
+        }
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(c.surfaceHigh)
+            .border(1.dp, c.divider, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    player.title.orEmpty(), color = c.text, style = MaterialTheme.typography.titleMedium, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Label(listOf(player.subtitle, time).filter { it.isNotEmpty() }.joinToString(" · "))
+            }
+            IconButton(onClick = { player.previous() }, enabled = player.hasPrevious) {
+                Icon(Icons.Rounded.SkipPrevious, "Zurück", tint = if (player.hasPrevious) c.text else c.divider)
+            }
+            Box(
+                Modifier.size(44.dp).clip(CircleShape).background(c.accent).clickable { player.toggle() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (player.isPlaying) "Pause" else "Abspielen", tint = c.onAccent,
+                )
+            }
+            IconButton(onClick = { player.next() }, enabled = player.hasNext) {
+                Icon(Icons.Rounded.SkipNext, "Weiter", tint = if (player.hasNext) c.text else c.divider)
+            }
+            IconButton(onClick = { player.stop() }) { Icon(Icons.Outlined.Close, "Beenden", tint = c.textMuted) }
+        }
+        Spacer(Modifier.height(6.dp))
+        DotBar(progress, Modifier.fillMaxWidth().padding(end = 10.dp).height(6.dp), dots = 40)
+    }
+}
+
+private fun clock(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
 /** Shown when another app shared files with us: pick a folder, then save here. */
