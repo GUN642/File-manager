@@ -30,6 +30,7 @@ import app.voidfiles.data.ArchiveItem
 import app.voidfiles.data.ArchiveListing
 import app.voidfiles.data.FileInfo
 import app.voidfiles.data.FolderSort
+import app.voidfiles.media.AudioPlayer
 import app.voidfiles.data.ImageJob
 import app.voidfiles.data.ImageTools
 import app.voidfiles.data.Names
@@ -169,7 +170,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = SettingsRepository(app)
     private val trash = Trash(app)
     /** Background music / audio book player (mini player + notification). */
-    val audio = app.voidfiles.media.AudioPlayer(app)
+    val audio = AudioPlayer(app)
 
     // Must exist before the init blocks below call reload().
     private val visits = app.getSharedPreferences("folder_visits", android.content.Context.MODE_PRIVATE)
