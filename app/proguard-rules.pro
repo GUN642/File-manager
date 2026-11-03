@@ -13,3 +13,9 @@
 -keep class org.tukaani.xz.** { *; }
 -keep class com.github.junrar.** { *; }
 -keep class net.lingala.zip4j.** { *; }
+
+# PDF text for the short file info: fonts and resources are looked up by name.
+-dontwarn com.gemalto.jp2.**
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-keep class com.tom_roush.harmony.** { *; }

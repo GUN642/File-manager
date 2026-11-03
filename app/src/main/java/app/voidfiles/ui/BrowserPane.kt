@@ -450,6 +450,10 @@ private fun SelectionHeader(
             ActionButton("ZIP", Icons.Outlined.FolderZip) { onDialog(Dlg.Compress(pane, selected)) }
             ActionButton("Proton", Icons.Outlined.CloudUpload) { launcher.sendToProton(selected); vm.clearSelection(pane) }
         }
+        // In the grid there is no room under the item, so the short info sits here.
+        if (settings.viewMode == ViewMode.GRID && settings.fileSummary && single != null && !single.isDirectory) {
+            SummaryCard(vm, single, compact, indent = false)
+        }
     }
 }
 
@@ -515,6 +519,9 @@ private fun PaneList(
     val favorites = remember(settings.favorites) { settings.favorites.toHashSet() }
     // Only after a first visit, and not in search results, so the dots really mean "new since last time".
     val markNew = settings.newDots && pane.newSince > 0 && pane.search == null
+    // Short info appears under the file when exactly one file is selected.
+    val infoFor = pane.selection.singleOrNull()
+        ?.takeIf { id -> settings.fileSummary && items.firstOrNull { it.id == id }?.isDirectory == false }
     when {
         pane.error != null && pane.search == null -> EmptyState("Kein Zugriff", pane.error ?: "")
         items.isEmpty() && !pane.loading && pane.search?.running != true ->
@@ -594,28 +601,34 @@ private fun PaneList(
                             Label(day, Modifier.padding(start = if (compact) 12.dp else 20.dp, top = 14.dp, bottom = 4.dp), color = VoidTheme.colors.accent)
                         }
                         items(files, key = { it.id }) { node ->
-                            SwipeRow(swipe, { swipeLeft(node) }, { swipeRight(node) }) {
-                                FileRow(
-                                    node, node.id in pane.selection, settings.thumbnails, compact,
-                                    subtitle = "${formatSize(node.size)}  ·  ${timeOf(node.lastModified)}  ·  ${parentHint(node)}",
-                                    onClick = { vm.openNode(pane, node) },
-                                    favorite = node.id in favorites,
-                                    dropVm = if (node.isDirectory) vm else null,
-                                )
+                            Column {
+                                SwipeRow(swipe, { swipeLeft(node) }, { swipeRight(node) }) {
+                                    FileRow(
+                                        node, node.id in pane.selection, settings.thumbnails, compact,
+                                        subtitle = "${formatSize(node.size)}  ·  ${timeOf(node.lastModified)}  ·  ${parentHint(node)}",
+                                        onClick = { vm.openNode(pane, node) },
+                                        favorite = node.id in favorites,
+                                        dropVm = if (node.isDirectory) vm else null,
+                                    )
+                                }
+                                if (infoFor == node.id) SummaryCard(vm, node, compact)
                             }
                         }
                     }
                 } else {
                     items(items, key = { it.id }) { node ->
-                        SwipeRow(swipe, { swipeLeft(node) }, { swipeRight(node) }) {
-                            FileRow(
-                                node, node.id in pane.selection, settings.thumbnails, compact,
-                                subtitle = if (pane.search != null) parentHint(node) else null,
-                                onClick = { vm.openNode(pane, node) },
-                                favorite = node.id in favorites,
-                                isNew = markNew && node.lastModified > pane.newSince,
-                                dropVm = if (node.isDirectory) vm else null,
-                            )
+                        Column {
+                            SwipeRow(swipe, { swipeLeft(node) }, { swipeRight(node) }) {
+                                FileRow(
+                                    node, node.id in pane.selection, settings.thumbnails, compact,
+                                    subtitle = if (pane.search != null) parentHint(node) else null,
+                                    onClick = { vm.openNode(pane, node) },
+                                    favorite = node.id in favorites,
+                                    isNew = markNew && node.lastModified > pane.newSince,
+                                    dropVm = if (node.isDirectory) vm else null,
+                                )
+                            }
+                            if (infoFor == node.id) SummaryCard(vm, node, compact)
                         }
                     }
                 }
@@ -884,5 +897,46 @@ private fun GridItem(
             if (node.isDirectory) "Ordner" else formatSize(node.size),
             style = MaterialTheme.typography.labelSmall, color = c.textMuted, maxLines = 1,
         )
+    }
+}
+
+/** "What is in this file?" – keywords, title and facts, computed on the device. */
+@Composable
+private fun SummaryCard(vm: MainViewModel, node: Node, compact: Boolean, indent: Boolean = true) {
+    val c = VoidTheme.colors
+    var summary by remember(node.id) { mutableStateOf<app.voidfiles.data.FileSummary?>(null) }
+    var loading by remember(node.id) { mutableStateOf(true) }
+    LaunchedEffect(node.id, node.lastModified) {
+        loading = true
+        summary = vm.summaryOf(node)
+        loading = false
+    }
+    val s = summary
+    if (!loading && s == null) return
+    val start = when {
+        !indent -> 16.dp
+        compact -> 64.dp
+        else -> 78.dp
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(start = start, end = 16.dp, top = 2.dp, bottom = 10.dp)
+            .clip(RoundedCornerShape(16.dp)).background(c.surfaceHigh).padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Label("Kurzinfo", color = c.accent)
+        if (s == null) {
+            Spacer(Modifier.height(6.dp))
+            DotLoader(Modifier.fillMaxWidth().height(6.dp))
+        }
+        s?.title?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, color = c.text, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (s != null && s.keywords.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(s.keywords.joinToString("  ·  "), color = c.text, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        s?.facts?.forEach {
+            Text(it, color = c.textMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

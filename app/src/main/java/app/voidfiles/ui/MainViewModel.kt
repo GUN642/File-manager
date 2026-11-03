@@ -29,6 +29,8 @@ import app.voidfiles.data.ArchiveBrowser
 import app.voidfiles.data.ArchiveItem
 import app.voidfiles.data.ArchiveListing
 import app.voidfiles.data.FileInfo
+import app.voidfiles.data.FileSummary
+import app.voidfiles.data.Summaries
 import app.voidfiles.data.FolderSort
 import app.voidfiles.media.AudioPlayer
 import app.voidfiles.data.ImageJob
@@ -477,6 +479,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Landscape or a wide window (DeX) – two columns are possible. */
     var wideLayout by mutableStateOf(false)
+
+    // ------------------------------------------------------------------ short info under a selected file
+
+    private val summaries = object : android.util.LruCache<String, FileSummary>(60) {}
+    private val noSummary = FileSummary(null, emptyList(), emptyList())
+
+    /** The short info for [node]; computed on demand and cached while the file stays unchanged. */
+    suspend fun summaryOf(node: Node): FileSummary? {
+        val key = "${node.id}|${node.lastModified}|${node.size}"
+        summaries.get(key)?.let { return it.takeUnless { s -> s.isEmpty } }
+        val result = withContext(Dispatchers.IO) {
+            runCatching { Summaries.summarize(getApplication(), fs, node) }.getOrNull() ?: noSummary
+        }
+        summaries.put(key, result)
+        return result.takeUnless { it.isEmpty }
+    }
 
     /** Installed by the main screen; handles keyboard shortcuts. */
     var keyHandler: ((android.view.KeyEvent) -> Boolean)? = null

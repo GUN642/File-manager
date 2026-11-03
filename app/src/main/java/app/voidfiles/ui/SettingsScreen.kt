@@ -124,6 +124,9 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
             Toggle("Wischgesten", "Nach links wischen = löschen, nach rechts = auswählen", s.swipeGestures) { v ->
                 vm.update { setSwipeGestures(v) }
             }
+            Toggle("Kurzinfo", "Unter einer ausgewählten Datei kurz anzeigen, worum es geht (Stichworte, Foto- und Musikdaten)", s.fileSummary) { v ->
+                vm.update { setFileSummary(v) }
+            }
             Toggle("Maus wie am PC", "Für Samsung DeX: Klick wählt aus, Doppelklick öffnet, Rechtsklick zeigt das Menü", s.mouseDesktop) { v ->
                 vm.update { setMouseDesktop(v) }
             }
