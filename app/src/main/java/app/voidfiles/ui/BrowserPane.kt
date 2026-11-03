@@ -67,6 +67,7 @@ import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material.icons.outlined.VerticalSplit
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -252,6 +253,11 @@ private fun PaneHeader(
                     if (cur is LocalNode) {
                         MenuItem("Verknüpfung auf Startbildschirm", Icons.Outlined.AddToHomeScreen) {
                             menu = false; launcher.pinFolderShortcut(cur.file)
+                        }
+                    }
+                    if (vm.wideLayout) {
+                        MenuItem(if (settings.dualPaneLandscape) "Eine Spalte" else "Zwei Spalten", Icons.Outlined.VerticalSplit) {
+                            menu = false; vm.update { setDualPane(!settings.dualPaneLandscape) }
                         }
                     }
                     MenuItem("Eigenschaften", Icons.Outlined.Info) { menu = false; vm.showProperties(pane.current) }

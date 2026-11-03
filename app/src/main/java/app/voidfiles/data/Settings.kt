@@ -61,7 +61,7 @@ data class AppSettings(
     val sortAscending: Boolean = true,
     val useTrash: Boolean = true,
     val confirmDelete: Boolean = true,
-    val dualPaneLandscape: Boolean = true,
+    val dualPaneLandscape: Boolean = false,
     val thumbnails: Boolean = true,
     val dotGrid: Boolean = true,
     val autoUpdateCheck: Boolean = true,

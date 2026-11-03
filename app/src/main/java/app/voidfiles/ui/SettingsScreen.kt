@@ -145,7 +145,7 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
             Toggle("Hochformat: zweites Fenster", "Zur Seite wischen wechselt zwischen zwei Fenstern; ausgewählte Dateien per Pfeil ins andere Fenster kopieren/verschieben", s.dualPortrait) { v ->
                 vm.update { setDualPortrait(v) }
             }
-            Toggle("Querformat: nebeneinander", "Im Querformat zwei Ordner nebeneinander mit Pfeil-Übertragung", s.dualPaneLandscape) { v ->
+            Toggle("Zwei Spalten", "Im Querformat und in Samsung DeX zwei Ordner nebeneinander mit Pfeil-Übertragung. Auch über ⋮ umschaltbar", s.dualPaneLandscape) { v ->
                 vm.update { setDualPane(v) }
             }
 

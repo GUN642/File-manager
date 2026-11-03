@@ -475,6 +475,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether both windows are visible right now (set by the layout). */
     var dualVisible = false
 
+    /** Landscape or a wide window (DeX) – two columns are possible. */
+    var wideLayout by mutableStateOf(false)
+
     /** Installed by the main screen; handles keyboard shortcuts. */
     var keyHandler: ((android.view.KeyEvent) -> Boolean)? = null
 

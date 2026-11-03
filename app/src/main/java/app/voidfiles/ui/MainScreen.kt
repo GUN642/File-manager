@@ -105,7 +105,10 @@ fun MainScreen(vm: MainViewModel, settings: AppSettings) {
     // Landscape on the phone, or a wide window (Samsung DeX, tablet, foldable).
     val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenWidthDp >= 840
     val dual = landscape && settings.dualPaneLandscape
-    SideEffect { vm.dualVisible = dual }
+    SideEffect {
+        vm.dualVisible = dual
+        vm.wideLayout = landscape
+    }
 
     // Keyboard shortcuts (Samsung DeX, keyboard covers).
     val handledKeys = remember { HashSet<Int>() }
@@ -363,7 +366,7 @@ private fun FilesLayout(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
-        } else if (settings.dualPortrait) {
+        } else if (settings.dualPortrait && !vm.wideLayout) {
             PortraitPanes(vm, settings, launcher, onMenu, onDialog)
         } else {
             BrowserPane(
