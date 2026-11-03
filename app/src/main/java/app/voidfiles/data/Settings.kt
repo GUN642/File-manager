@@ -79,6 +79,8 @@ data class AppSettings(
     val trashDays: Int = 30,
     /** Red dot for files added since the last visit of a folder. */
     val newDots: Boolean = true,
+    /** Mouse like on a PC (Samsung DeX): click selects, double-click opens. */
+    val mouseDesktop: Boolean = true,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -109,6 +111,7 @@ class SettingsRepository(private val context: Context) {
         val folderSorts = stringSetPreferencesKey("folder_sorts")
         val trashDays = intPreferencesKey("trash_days")
         val newDots = booleanPreferencesKey("new_dots")
+        val mouseDesktop = booleanPreferencesKey("mouse_desktop")
     }
 
     private inline fun <reified T : Enum<T>> Preferences.enum(key: Preferences.Key<String>, default: T): T =
@@ -141,6 +144,7 @@ class SettingsRepository(private val context: Context) {
             folderSorts = (p[K.folderSorts] ?: emptySet()).mapNotNull { decodeSort(it) }.toMap(),
             trashDays = p[K.trashDays] ?: d.trashDays,
             newDots = p[K.newDots] ?: d.newDots,
+            mouseDesktop = p[K.mouseDesktop] ?: d.mouseDesktop,
         )
     }
 
@@ -212,6 +216,7 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTrashDays(v: Int) = context.dataStore.edit { it[K.trashDays] = v }
     suspend fun setNewDots(v: Boolean) = context.dataStore.edit { it[K.newDots] = v }
+    suspend fun setMouseDesktop(v: Boolean) = context.dataStore.edit { it[K.mouseDesktop] = v }
 
     suspend fun addCloudRoot(root: CloudRoot) = context.dataStore.edit {
         val cur = (it[K.cloudRoots] ?: emptySet()).filterNot { s -> CloudRoot.decode(s)?.uri == root.uri }.toSet()

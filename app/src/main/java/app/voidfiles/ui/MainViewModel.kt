@@ -456,7 +456,141 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun message(text: String, undo: UndoAction? = null) {
+        if (undo != null) lastUndo = undo
         events.trySend(UiEvent.Message(text, undo))
+    }
+
+    // ------------------------------------------------------------------ keyboard & mouse (Samsung DeX)
+
+    /** The most recent undo offered in a message, for Ctrl+Z. */
+    private var lastUndo: UndoAction? = null
+
+    /** Modifier keys, tracked by the activity – a drop has no key state of its own. */
+    var ctrlHeld = false
+    var shiftHeld = false
+
+    /** True while a text field (search) has focus, so typing is not taken for shortcuts. */
+    var textFocus = false
+
+    /** Whether both windows are visible right now (set by the layout). */
+    var dualVisible = false
+
+    /** Installed by the main screen; handles keyboard shortcuts. */
+    var keyHandler: ((android.view.KeyEvent) -> Boolean)? = null
+
+    fun undoLast() {
+        val undo = lastUndo
+        if (undo == null) {
+            message("Nichts rückgängig zu machen"); return
+        }
+        lastUndo = null
+        undo.run()
+    }
+
+    /** Arrow keys: move the selection; with [extend] (Shift) the range grows from the anchor. */
+    fun moveCursor(pane: Pane, delta: Int, extend: Boolean) {
+        val list = pane.visible
+        if (list.isEmpty()) return
+        val cur = list.indexOfFirst { it.id == pane.cursor }
+        val idx = when {
+            cur < 0 -> if (delta > 0) 0 else list.lastIndex
+            else -> (cur + delta).coerceIn(0, list.lastIndex)
+        }
+        selectTo(pane, list[idx], extend)
+    }
+
+    /** Click with Shift: select everything between the anchor and [node]; otherwise just [node]. */
+    fun selectTo(pane: Pane, node: Node, extend: Boolean) {
+        val list = pane.visible
+        val idx = list.indexOfFirst { it.id == node.id }
+        if (idx < 0) return
+        val anchorIdx = list.indexOfFirst { it.id == pane.anchor }
+        if (extend && anchorIdx >= 0) {
+            val range = if (idx >= anchorIdx) list.subList(anchorIdx, idx + 1) else list.subList(idx, anchorIdx + 1)
+            pane.selection = range.mapTo(HashSet()) { it.id }
+        } else {
+            pane.selection = setOf(node.id)
+            pane.anchor = node.id
+        }
+        pane.cursor = node.id
+    }
+
+    /** Ctrl+click: add or remove one item. */
+    fun toggleWithMouse(pane: Pane, node: Node) {
+        toggleSelect(pane, node)
+        pane.anchor = node.id
+        pane.cursor = node.id
+    }
+
+    /** Double-click / Enter: open the item regardless of the selection. */
+    fun openDirect(pane: Pane, node: Node) {
+        pane.selection = emptySet()
+        pane.cursor = null
+        openNode(pane, node)
+    }
+
+    fun goUp(pane: Pane) {
+        if (pane.search != null) {
+            pane.search = null; return
+        }
+        if (pane.stack.size > 1) navigateToCrumb(pane, pane.stack.size - 2)
+    }
+
+    /** Shows [folder] in the other window. */
+    fun openInOther(pane: Pane, folder: Node) {
+        val target = if (pane === left) right else left
+        activeIsLeft = target === left
+        openDirect(target, folder)
+        pane.selection = emptySet()
+    }
+
+    /** Paste the clipboard into [dest] (a folder) instead of the folder that is open. */
+    fun pasteInto(dest: Node) {
+        val clip = clipboard ?: return
+        startTransfer(clip.nodes, dest, clip.cut)
+        if (clip.cut) clipboard = null
+    }
+
+    private fun volumeKey(node: Node): String? = when (node) {
+        is LocalNode -> volumes.map { it.root.absolutePath }
+            .filter { node.file.absolutePath == it || node.file.absolutePath.startsWith("$it/") }
+            .maxByOrNull { it.length }
+        is SafNode -> "saf:" + node.uri.authority
+    }
+
+    /**
+     * Something was dropped on [dest]. Files dragged inside VOID Files are moved on the same drive and copied
+     * to another one (like on a PC; Ctrl forces a copy, Shift a move). Files from other apps are copied.
+     */
+    fun drop(event: android.view.DragEvent, dest: Node, activity: android.app.Activity?): Boolean {
+        val payload = event.localState as? DragPayload
+        if (payload != null) {
+            if (dest.id == payload.folderId) return false
+            val nodes = payload.nodes.filter { n ->
+                n.id != dest.id && !(n is LocalNode && dest is LocalNode && dest.file.absolutePath.startsWith(n.file.absolutePath + "/"))
+            }
+            if (nodes.isEmpty()) {
+                message("Ein Ordner kann nicht in sich selbst abgelegt werden"); return false
+            }
+            val move = when {
+                ctrlHeld -> false
+                shiftHeld -> true
+                else -> volumeKey(nodes.first()) != null && volumeKey(nodes.first()) == volumeKey(dest)
+            }
+            payload.source.selection = emptySet()
+            startTransfer(nodes, dest, move)
+            return true
+        }
+        val clip = event.clipData ?: return false
+        val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+        if (uris.isEmpty()) {
+            message("Hier können nur Dateien abgelegt werden"); return false
+        }
+        val permissions = runCatching { activity?.requestDragAndDropPermissions(event) }.getOrNull()
+        val app = getApplication<Application>()
+        val items = uris.mapIndexed { i, uri -> describeShared(app, uri, i) }
+        importItems(items, dest, onSuccess = null, release = { runCatching { permissions?.release() } })
+        return true
     }
 
     // ------------------------------------------------------------------ listing & navigation
@@ -1534,23 +1668,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (pane.search != null) {
             message("Bitte zuerst einen Ordner öffnen"); return
         }
-        val app = getApplication<Application>()
-        runOp("Speichere ${items.size} ${if (items.size == 1) "Datei" else "Dateien"}", measure = null, onSuccess = {
+        importItems(items, dest, onSuccess = {
             incomingShare = null
             onDone()
-        }) { sink ->
-            sink.checkCancelled()
-            for (item in items) {
-                sink.onFile(item.name)
-                val target = fs.createFile(dest, fs.uniqueName(dest, item.name))
-                try {
-                    val input = if (item.text != null) item.text.byteInputStream()
-                    else app.contentResolver.openInputStream(item.uri!!) ?: throw java.io.IOException("Kann ${item.name} nicht lesen")
-                    fs.copyStream(input, fs.openOutput(target), sink)
-                } catch (e: Throwable) {
-                    runCatching { fs.delete(target) }
-                    throw e
+        })
+    }
+
+    /** Copies files handed over by another app (share or drag and drop) into [dest]. */
+    private fun importItems(items: List<SharedItem>, dest: Node, onSuccess: (() -> Unit)?, release: () -> Unit = {}) {
+        if (!checkDest(dest) { fixed -> importItems(items, fixed, onSuccess, release) }) return
+        val app = getApplication<Application>()
+        runOp("Speichere ${items.size} ${if (items.size == 1) "Datei" else "Dateien"}", measure = null, onSuccess = onSuccess) { sink ->
+            try {
+                sink.checkCancelled()
+                for (item in items) {
+                    sink.onFile(item.name)
+                    val target = fs.createFile(dest, fs.uniqueName(dest, item.name))
+                    try {
+                        val input = if (item.text != null) item.text.byteInputStream()
+                        else app.contentResolver.openInputStream(item.uri!!) ?: throw java.io.IOException("Kann ${item.name} nicht lesen")
+                        fs.copyStream(input, fs.openOutput(target), sink)
+                    } catch (e: Throwable) {
+                        runCatching { fs.delete(target) }
+                        throw e
+                    }
                 }
+            } finally {
+                release()
             }
             "${items.size} ${if (items.size == 1) "Datei" else "Dateien"} gespeichert in ${dest.name}"
         }

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.view.KeyEvent
 import android.provider.Settings
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
@@ -69,6 +70,14 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         vm.handleIntent(intent)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Remember Ctrl/Shift for drag and drop (Ctrl = copy, Shift = move).
+        vm.ctrlHeld = event.isCtrlPressed
+        vm.shiftHeld = event.isShiftPressed
+        if (hasAccess && vm.keyHandler?.invoke(event) == true) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStart() {

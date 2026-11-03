@@ -64,6 +64,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,8 +101,25 @@ fun MainScreen(vm: MainViewModel, settings: AppSettings) {
     var crashReport by remember { mutableStateOf(app.voidfiles.CrashReporter.pending(context)) }
     val c = VoidTheme.colors
 
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val config = LocalConfiguration.current
+    // Landscape on the phone, or a wide window (Samsung DeX, tablet, foldable).
+    val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE || config.screenWidthDp >= 840
     val dual = landscape && settings.dualPaneLandscape
+    SideEffect { vm.dualVisible = dual }
+
+    // Keyboard shortcuts (Samsung DeX, keyboard covers).
+    val handledKeys = remember { HashSet<Int>() }
+    DisposableEffect(vm) {
+        vm.keyHandler = handler@{ e ->
+            if (e.action == KeyEvent.ACTION_UP) return@handler handledKeys.remove(e.keyCode)
+            if (e.action != KeyEvent.ACTION_DOWN) return@handler false
+            if (vm.screen != Screen.FILES || vm.textFocus || dlg != null || drawer.isOpen) return@handler false
+            val handled = handleShortcut(vm, e, vm.dualVisible) { dlg = it }
+            if (handled) handledKeys += e.keyCode
+            handled
+        }
+        onDispose { vm.keyHandler = null }
+    }
 
     val treePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.addCloudRoot(uri)
@@ -637,4 +657,57 @@ private fun ArrowButton(icon: ImageVector, count: Int, description: String, onCl
             ) { Text("$count", color = c.background, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp)) }
         }
     }
+}
+
+/** Keyboard shortcuts like in a desktop file manager. Returns true when the key was used. */
+private fun handleShortcut(vm: MainViewModel, e: KeyEvent, dual: Boolean, showDialog: (Dlg) -> Unit): Boolean {
+    val pane = vm.active
+    val selected = pane.selectedNodes
+    val ctrl = e.isCtrlPressed || e.isMetaPressed
+    val shift = e.isShiftPressed
+    val alt = e.isAltPressed
+    when (e.keyCode) {
+        KeyEvent.KEYCODE_A -> if (ctrl) { vm.selectAll(pane); return true }
+        KeyEvent.KEYCODE_C -> if (ctrl && selected.isNotEmpty()) { vm.copyToClipboard(pane, cut = false); return true }
+        KeyEvent.KEYCODE_X -> if (ctrl && selected.isNotEmpty()) { vm.copyToClipboard(pane, cut = true); return true }
+        KeyEvent.KEYCODE_V -> if (ctrl && vm.clipboard != null && pane.search == null) { vm.paste(pane); return true }
+        KeyEvent.KEYCODE_Z -> if (ctrl) { vm.undoLast(); return true }
+        KeyEvent.KEYCODE_F -> if (ctrl) { pane.searchRequest++; return true }
+        KeyEvent.KEYCODE_N -> if (ctrl && pane.search == null) {
+            showDialog(Dlg.NewFolder(pane)); return true
+        }
+        KeyEvent.KEYCODE_R -> if (ctrl) { vm.reload(pane); return true }
+        KeyEvent.KEYCODE_F5 -> { vm.reload(pane); return true }
+        KeyEvent.KEYCODE_F2 -> {
+            val single = selected.singleOrNull()
+            when {
+                single != null -> showDialog(Dlg.Rename(pane, single))
+                selected.isNotEmpty() -> showDialog(Dlg.BatchRename(pane, selected))
+                else -> return false
+            }
+            return true
+        }
+        KeyEvent.KEYCODE_FORWARD_DEL -> if (selected.isNotEmpty()) { showDialog(Dlg.Delete(pane, selected)); return true }
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+            val single = selected.singleOrNull() ?: return false
+            if (alt) vm.showProperties(single) else vm.openDirect(pane, single)
+            return true
+        }
+        KeyEvent.KEYCODE_DEL -> { vm.back(); return true }
+        KeyEvent.KEYCODE_ESCAPE -> {
+            if (selected.isEmpty() && pane.search == null) return false
+            if (selected.isNotEmpty()) vm.clearSelection(pane) else vm.back()
+            return true
+        }
+        KeyEvent.KEYCODE_DPAD_LEFT -> if (alt) { vm.back(); return true }
+        KeyEvent.KEYCODE_DPAD_UP -> {
+            if (alt) vm.goUp(pane) else vm.moveCursor(pane, -1, shift)
+            return true
+        }
+        KeyEvent.KEYCODE_DPAD_DOWN -> { vm.moveCursor(pane, 1, shift); return true }
+        KeyEvent.KEYCODE_MOVE_HOME -> { vm.moveCursor(pane, -pane.visible.size, shift); return true }
+        KeyEvent.KEYCODE_MOVE_END -> { vm.moveCursor(pane, pane.visible.size, shift); return true }
+        KeyEvent.KEYCODE_TAB -> if (dual && !ctrl && !alt) { vm.activeIsLeft = !vm.activeIsLeft; return true }
+    }
+    return false
 }

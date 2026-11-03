@@ -124,6 +124,9 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
             Toggle("Wischgesten", "Nach links wischen = löschen, nach rechts = auswählen", s.swipeGestures) { v ->
                 vm.update { setSwipeGestures(v) }
             }
+            Toggle("Maus wie am PC", "Für Samsung DeX: Klick wählt aus, Doppelklick öffnet, Rechtsklick zeigt das Menü", s.mouseDesktop) { v ->
+                vm.update { setMouseDesktop(v) }
+            }
             Toggle("Papierkorb verwenden", "Gelöschte Dateien zuerst in den Papierkorb", s.useTrash) { v -> vm.update { setUseTrash(v) } }
             if (s.useTrash) {
                 Label("Papierkorb automatisch leeren", Modifier.padding(top = 6.dp, bottom = 6.dp))

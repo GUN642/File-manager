@@ -97,6 +97,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -132,9 +144,12 @@ fun BrowserPane(
     targetLabel: String = "",
 ) {
     val c = VoidTheme.colors
+    var dropHover by remember { mutableStateOf(false) }
     Column(
         modifier
             .background(c.background)
+            .border(2.dp, if (dropHover) c.accent else Color.Transparent)
+            .fileDrop(vm, { pane.current.takeIf { pane.search == null } }) { dropHover = it }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -167,7 +182,7 @@ fun BrowserPane(
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            PaneContent(vm, pane, settings, compact, onDialog)
+            PaneContent(vm, pane, settings, compact, launcher, onDialog)
         }
     }
 }
@@ -190,6 +205,17 @@ private fun PaneHeader(
         mutableStateOf(if (searchKind == ListKind.SEARCH) pane.search?.query.orEmpty() else "")
     }
     var menu by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    var focusSearch by remember { mutableStateOf(false) }
+    LaunchedEffect(pane.searchRequest) {
+        if (pane.searchRequest > 0) {
+            searchOpen = true
+            focusSearch = true
+        }
+    }
+    DisposableEffect(searchOpen) {
+        onDispose { vm.textFocus = false }
+    }
 
     Column(Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 8.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -263,8 +289,22 @@ private fun PaneHeader(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = c.accent, unfocusedBorderColor = c.divider, cursorColor = c.accent,
                 ),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                    .focusRequester(focus)
+                    .onFocusChanged { vm.textFocus = it.isFocused }
+                    .onPreviewKeyEvent { e ->
+                        // Escape closes the search field again.
+                        if (e.key == Key.Escape && e.type == KeyEventType.KeyDown) {
+                            searchOpen = false; query = ""; vm.search(pane, ""); true
+                        } else false
+                    },
             )
+            LaunchedEffect(focusSearch) {
+                if (focusSearch) {
+                    runCatching { focus.requestFocus() }
+                    focusSearch = false
+                }
+            }
         }
 
         val items = pane.visible
@@ -290,11 +330,15 @@ private fun Breadcrumbs(vm: MainViewModel, pane: Pane) {
         pane.stack.forEachIndexed { i, node ->
             val label = if (i == 0 && node is LocalNode && node.file.absolutePath == Storage.primaryRoot.absolutePath) "Intern" else app.voidfiles.data.Names.display(node.name)
             val last = i == pane.stack.lastIndex
+            var hover by remember(node.id) { mutableStateOf(false) }
             Text(
                 label.uppercase(),
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (last) FontWeight.Bold else FontWeight.Normal),
-                color = if (last) c.accent else c.accent.copy(alpha = 0.72f),
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { vm.navigateToCrumb(pane, i) }
+                color = if (hover) c.onAccent else if (last) c.accent else c.accent.copy(alpha = 0.72f),
+                modifier = Modifier.clip(RoundedCornerShape(6.dp))
+                    .background(if (hover) c.accent else Color.Transparent)
+                    .fileDrop(vm, { node }) { hover = it }
+                    .clickable { vm.navigateToCrumb(pane, i) }
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             )
             if (!last) Text("/", style = MaterialTheme.typography.labelMedium, color = c.accent.copy(alpha = 0.4f))
@@ -420,17 +464,41 @@ private fun ActionButton(label: String, icon: ImageVector, highlight: Boolean = 
 }
 
 @Composable
-fun MenuItem(text: String, icon: ImageVector, onClick: () -> Unit) {
+fun MenuItem(text: String, icon: ImageVector, shortcut: String? = null, onClick: () -> Unit) {
     val c = VoidTheme.colors
     DropdownMenuItem(
         text = { Text(text, color = c.text) },
         leadingIcon = { Icon(icon, null, tint = c.textMuted) },
+        trailingIcon = shortcut?.let { { Text(it, style = MaterialTheme.typography.labelSmall, color = c.textMuted) } },
         onClick = onClick,
     )
 }
 
 @Composable
-private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, compact: Boolean, onDialog: (Dlg) -> Unit) {
+private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, compact: Boolean, launcher: Launcher, onDialog: (Dlg) -> Unit) {
+    // Right-click menu of the mouse (Samsung DeX): position inside the list, null node = empty space.
+    var context by remember { mutableStateOf<Pair<Node?, Offset>?>(null) }
+    Box(Modifier.fillMaxSize()) {
+        PaneList(vm, pane, settings, compact, launcher, onDialog) { node, pos -> context = node to pos }
+        context?.let { (node, pos) ->
+            Box(Modifier.offset { IntOffset(pos.x.toInt(), pos.y.toInt()) }.size(1.dp)) {
+                ContextMenu(vm, pane, node, launcher, onDialog, onDismiss = { context = null })
+            }
+        }
+    }
+    LaunchedEffect(pane.current.id) { context = null }
+}
+
+@Composable
+private fun PaneList(
+    vm: MainViewModel,
+    pane: Pane,
+    settings: AppSettings,
+    compact: Boolean,
+    launcher: Launcher,
+    onDialog: (Dlg) -> Unit,
+    onContextMenu: (Node?, Offset) -> Unit,
+) {
     val swipeLeft: (Node) -> Unit = { node -> if (!vm.quickDelete(pane, node)) onDialog(Dlg.Delete(pane, listOf(node))) }
     val swipeRight: (Node) -> Unit = { node -> vm.toggleSelect(pane, node) }
     val items = pane.visible
@@ -451,36 +519,66 @@ private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, co
             }
         settings.viewMode == ViewMode.GRID -> {
             val gridState = remember(listKey) { LazyGridState() }
+            val gridKeyAt: (Offset) -> Any? = { pos ->
+                gridState.layoutInfo.visibleItemsInfo.firstOrNull {
+                    pos.x.toInt() in it.offset.x until it.offset.x + it.size.width &&
+                        pos.y.toInt() in it.offset.y until it.offset.y + it.size.height
+                }?.key
+            }
+            LaunchedEffect(pane.cursor) {
+                val idx = items.indexOfFirst { it.id == pane.cursor }
+                if (idx >= 0 && gridState.layoutInfo.visibleItemsInfo.none { it.key == pane.cursor }) gridState.scrollToItem(idx)
+            }
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(if (compact) 88.dp else 104.dp),
                 state = gridState,
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 120.dp),
-                modifier = Modifier.fillMaxSize().dragToSelect(
-                    pane = pane,
-                    keyAt = { pos ->
-                        gridState.layoutInfo.visibleItemsInfo.firstOrNull {
-                            pos.x.toInt() in it.offset.x until it.offset.x + it.size.width &&
-                                pos.y.toInt() in it.offset.y until it.offset.y + it.size.height
-                        }?.key
-                    },
-                    scrollBy = { gridState.scrollBy(it) },
-                ),
+                modifier = Modifier.fillMaxSize()
+                    .mouseFiles(vm, pane, settings.mouseDesktop, launcher, gridKeyAt, onContextMenu)
+                    .dragToSelect(
+                        pane = pane,
+                        keyAt = gridKeyAt,
+                        scrollBy = { gridState.scrollBy(it) },
+                    ),
             ) {
                 items(items, key = { it.id }) { node ->
-                    GridItem(node, node.id in pane.selection, settings.thumbnails, onClick = { vm.openNode(pane, node) })
+                    GridItem(
+                        node, node.id in pane.selection, settings.thumbnails, onClick = { vm.openNode(pane, node) },
+                        dropVm = if (node.isDirectory) vm else null,
+                    )
                 }
             }
         }
         else -> {
             val listState = remember(listKey) { LazyListState() }
+            val listKeyAt: (Offset) -> Any? = { pos ->
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { pos.y.toInt() in it.offset until it.offset + it.size }?.key
+            }
+            LaunchedEffect(pane.cursor) {
+                val cur = pane.cursor ?: return@LaunchedEffect
+                if (listState.layoutInfo.visibleItemsInfo.any { it.key == cur }) return@LaunchedEffect
+                // The "recent" list has day headers, so look the position up among all list keys.
+                val idx = if (pane.search?.kind == ListKind.RECENT) {
+                    var i = 0
+                    var found = -1
+                    for ((_, files) in items.groupBy { dayLabel(it.lastModified) }) {
+                        i++
+                        val pos = files.indexOfFirst { it.id == cur }
+                        if (pos >= 0) { found = i + pos; break }
+                        i += files.size
+                    }
+                    found
+                } else items.indexOfFirst { it.id == cur }
+                if (idx >= 0) listState.scrollToItem(idx)
+            }
             LazyColumn(
-                Modifier.fillMaxSize().dragToSelect(
-                    pane = pane,
-                    keyAt = { pos ->
-                        listState.layoutInfo.visibleItemsInfo.firstOrNull { pos.y.toInt() in it.offset until it.offset + it.size }?.key
-                    },
-                    scrollBy = { listState.scrollBy(it) },
-                ),
+                Modifier.fillMaxSize()
+                    .mouseFiles(vm, pane, settings.mouseDesktop, launcher, listKeyAt, onContextMenu)
+                    .dragToSelect(
+                        pane = pane,
+                        keyAt = listKeyAt,
+                        scrollBy = { listState.scrollBy(it) },
+                    ),
                 state = listState,
                 contentPadding = bottomPad,
             ) {
@@ -496,6 +594,7 @@ private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, co
                                     subtitle = "${formatSize(node.size)}  ·  ${timeOf(node.lastModified)}  ·  ${parentHint(node)}",
                                     onClick = { vm.openNode(pane, node) },
                                     favorite = node.id in favorites,
+                                    dropVm = if (node.isDirectory) vm else null,
                                 )
                             }
                         }
@@ -509,6 +608,7 @@ private fun PaneContent(vm: MainViewModel, pane: Pane, settings: AppSettings, co
                                 onClick = { vm.openNode(pane, node) },
                                 favorite = node.id in favorites,
                                 isNew = markNew && node.lastModified > pane.newSince,
+                                dropVm = if (node.isDirectory) vm else null,
                             )
                         }
                     }
@@ -688,12 +788,16 @@ private fun FileRow(
     onLongClick: (() -> Unit)? = null,
     favorite: Boolean = false,
     isNew: Boolean = false,
+    /** Set for folders: files can be dropped onto the row. */
+    dropVm: MainViewModel? = null,
 ) {
     val c = VoidTheme.colors
+    var dropHover by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (selected) c.selection else Color.Transparent)
+            .then(if (dropVm != null) Modifier.fileDrop(dropVm, { node }) { dropHover = it } else Modifier)
+            .background(if (dropHover) c.accent.copy(alpha = 0.35f) else if (selected) c.selection else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = if (compact) 12.dp else 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -742,13 +846,16 @@ private fun GridItem(
     thumbnails: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    dropVm: MainViewModel? = null,
 ) {
     val c = VoidTheme.colors
+    var dropHover by remember { mutableStateOf(false) }
     Column(
         Modifier
             .padding(4.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) c.selection else Color.Transparent)
+            .then(if (dropVm != null) Modifier.fileDrop(dropVm, { node }) { dropHover = it } else Modifier)
+            .background(if (dropHover) c.accent.copy(alpha = 0.35f) else if (selected) c.selection else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

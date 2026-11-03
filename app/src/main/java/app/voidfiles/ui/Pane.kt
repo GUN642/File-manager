@@ -18,6 +18,13 @@ class Pane(initial: Node) {
     var selection by mutableStateOf<Set<String>>(emptySet())
     var search by mutableStateOf<SearchState?>(null)
 
+    /** Keyboard cursor (arrow keys) and the start of a Shift range. */
+    var cursor by mutableStateOf<String?>(null)
+    var anchor: String? = null
+
+    /** Bumped by Ctrl+F to open the search field. */
+    var searchRequest by mutableStateOf(0)
+
     /** Files modified after this time are marked "new" (0 = first visit, nothing marked). */
     var newSince by mutableStateOf(0L)
     var visitedId: String? = null

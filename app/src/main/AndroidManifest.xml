@@ -42,6 +42,10 @@
         android:theme="@style/Theme.VoidFiles"
         tools:targetApi="35">
 
+        <!-- Samsung DeX: keep running when switching between phone and DeX screen. -->
+        <meta-data android:name="com.samsung.android.keepalive.density" android:value="true" />
+        <meta-data android:name="com.samsung.android.multidisplay.keep_process_alive" android:value="true" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
