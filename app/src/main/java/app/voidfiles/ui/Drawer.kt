@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
@@ -46,6 +47,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +69,7 @@ import app.voidfiles.data.Storage
 import app.voidfiles.data.StorageVolumeInfo
 import app.voidfiles.ui.theme.VoidTheme
 import app.voidfiles.ui.theme.headingStyle
+import app.voidfiles.net.NetConnection
 import java.io.File
 
 @Composable
@@ -82,6 +87,10 @@ fun Drawer(
     var ejectVolume by remember { mutableStateOf<StorageVolumeInfo?>(null) }
     var removeRoot by remember { mutableStateOf<CloudRoot?>(null) }
     var editQuick by remember { mutableStateOf(false) }
+    var netMenu by remember { mutableStateOf<NetConnection?>(null) }
+    var netEdit by remember { mutableStateOf<NetConnection?>(null) }
+    var netAdd by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { vm.loadNetworkDrives() }
 
     ModalDrawerSheet(drawerContainerColor = c.background, drawerContentColor = c.text) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 20.dp)) {
@@ -213,6 +222,14 @@ fun Drawer(
             DrawerItem("Cloud-Ordner verbinden", Icons.Outlined.Add) { close(); onAddCloud() }
             DrawerItem("Proton Drive öffnen", Icons.Outlined.OpenInNew) { close(); launcher.openProtonApp() }
 
+            Section("Netzwerk")
+            vm.networkDrives.forEach { conn ->
+                DrawerItem(conn.name, Icons.Outlined.Lan, onLongClick = { netMenu = conn }) {
+                    vm.openNetwork(vm.active, conn); close()
+                }
+            }
+            DrawerItem("Netzlaufwerk hinzufügen", Icons.Outlined.Add) { netAdd = true }
+
             Section("")
             DrawerItem("Speicheranalyse", Icons.Outlined.PieChart) { vm.screen = Screen.ANALYSIS; close() }
             DrawerItem("Tresor", Icons.Outlined.Lock) { close(); onOpenVault() }
@@ -234,6 +251,27 @@ fun Drawer(
             close()
             vm.prepareEject(v) { launcher.openSystemEject(v.root) }
         }
+    }
+
+    if (netAdd) NetworkDialog(vm, null) { netAdd = false }
+    netEdit?.let { conn -> NetworkDialog(vm, conn) { netEdit = null } }
+    netMenu?.let { conn ->
+        AlertDialog(
+            onDismissRequest = { netMenu = null },
+            containerColor = c.surface,
+            title = { Text(conn.name.uppercase(), style = headingStyle(24), color = c.text) },
+            text = { Text("${conn.type.label}\n${conn.description}", color = c.textMuted) },
+            confirmButton = {
+                TextButton(onClick = { netEdit = conn; netMenu = null }) {
+                    Text("BEARBEITEN", style = MaterialTheme.typography.labelLarge, color = c.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.removeNetwork(conn); netMenu = null }) {
+                    Text("ENTFERNEN", style = MaterialTheme.typography.labelLarge, color = c.textMuted)
+                }
+            },
+        )
     }
 
     removeRoot?.let { r ->

@@ -12,6 +12,10 @@ import kotlinx.coroutines.isActive
 import androidx.core.content.ContextCompat
 import app.voidfiles.data.StorageVolumeInfo
 import app.voidfiles.data.TextIndex
+import app.voidfiles.net.NetConnection
+import app.voidfiles.net.NetPool
+import app.voidfiles.net.NetStore
+import app.voidfiles.net.NetworkProvider
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
@@ -1393,6 +1397,92 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             repo.addCloudRoot(entry)
             message("$label hinzugefügt")
             openCloud(active, entry)
+        }
+    }
+
+    // ------------------------------------------------------------------ network drives
+
+    private val netStore by lazy { NetStore(getApplication()) }
+    val networkDrives = androidx.compose.runtime.mutableStateListOf<NetConnection>()
+
+    fun loadNetworkDrives() {
+        viewModelScope.launch {
+            val all = withContext(Dispatchers.IO) { netStore.all() }
+            networkDrives.clear()
+            networkDrives.addAll(all.sortedBy { it.name.lowercase() })
+        }
+    }
+
+    fun openNetwork(pane: Pane, conn: NetConnection) {
+        screen = Screen.FILES
+        val ctx = getApplication<Application>()
+        message("Verbinde mit ${conn.name} …")
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val start = conn.path.ifBlank { NetPool.use(ctx, conn.id) { it.home() } }
+                    fs.safRoot(NetworkProvider.treeUri(ctx, conn.id, start))
+                }
+            }
+            val node = result.getOrNull()
+            if (node == null) {
+                message("${conn.name} ist nicht erreichbar" + (result.exceptionOrNull()?.message?.let { ": $it" } ?: ""))
+                return@launch
+            }
+            pane.search = null
+            pane.selection = emptySet()
+            pane.stack = listOf(node.copy(name = conn.name))
+            reload(pane)
+        }
+    }
+
+    /** Tries the connection first and only saves it when the server answers; [done] gets the error, or null. */
+    fun saveNetwork(conn: NetConnection, done: (String?) -> Unit) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val error = withContext(Dispatchers.IO) {
+                runCatching {
+                    NetPool.create(ctx, conn).use { client ->
+                        client.list(conn.path.ifBlank { client.home() })
+                    }
+                    NetPool.drop(conn.id)
+                    netStore.save(conn)
+                    NetworkProvider.notifyRootsChanged(ctx)
+                }.exceptionOrNull()?.let { e -> netError(e) }
+            }
+            if (error == null) {
+                loadNetworkDrives()
+                message("${conn.name} gespeichert")
+            }
+            done(error)
+        }
+    }
+
+    fun removeNetwork(conn: NetConnection) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                NetPool.drop(conn.id)
+                netStore.remove(conn.id)
+                NetworkProvider.notifyRootsChanged(ctx)
+            }
+            loadNetworkDrives()
+            message("${conn.name} entfernt")
+        }
+    }
+
+    private fun netError(e: Throwable): String {
+        val text = generateSequence(e) { it.cause }.mapNotNull { it.message }.joinToString(" · ")
+        return when {
+            e is java.net.UnknownHostException -> "Server nicht gefunden"
+            e is java.net.ConnectException || text.contains("refused", true) -> "Server antwortet nicht (Adresse/Port prüfen)"
+            e is java.net.SocketTimeoutException || text.contains("timed out", true) -> "Zeitüberschreitung – ist der Server im selben Netz?"
+            text.contains("LOGON_FAILURE", true) || text.contains("Auth fail", true) || text.contains("530") ->
+                "Benutzer oder Passwort falsch"
+            text.contains("BAD_NETWORK_NAME", true) -> "Freigabe nicht gefunden"
+            text.contains("ACCESS_DENIED", true) -> "Zugriff verweigert"
+            text.contains("HostKey", true) -> "Der Schlüssel des Servers hat sich geändert – Verbindung aus Sicherheitsgründen abgelehnt"
+            else -> text.ifBlank { e.javaClass.simpleName }
         }
     }
 

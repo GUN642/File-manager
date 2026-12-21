@@ -56,7 +56,8 @@ android {
     }
     packaging {
         resources {
-            excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
+            excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*",
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF", "META-INF/INDEX.LIST", "META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA")
         }
     }
 }
@@ -91,6 +92,10 @@ dependencies {
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     // On-device text recognition (photos, scans); the model is bundled, no download or internet needed.
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Network drives: SMB (Windows shares, NAS), FTP/FTPS and SFTP.
+    implementation("com.hierynomus:smbj:0.13.0")
+    implementation("commons-net:commons-net:3.11.1")
+    implementation("com.github.mwiede:jsch:0.2.21")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
