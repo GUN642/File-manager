@@ -124,6 +124,9 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
             Toggle("Wischgesten", "Nach links wischen = löschen, nach rechts = auswählen", s.swipeGestures) { v ->
                 vm.update { setSwipeGestures(v) }
             }
+            Toggle("Ordnergrößen", "Größe und Anzahl der Dateien von Ordnern in der Liste anzeigen (wird im Hintergrund berechnet)", s.folderSizes) { v ->
+                vm.update { setFolderSizes(v) }
+            }
             Toggle("Kurzinfo", "Unter einer ausgewählten Datei kurz anzeigen, worum es geht (Stichworte, Foto- und Musikdaten)", s.fileSummary) { v ->
                 vm.update { setFileSummary(v) }
             }

@@ -55,6 +55,7 @@ sealed interface Dlg {
     data class MoveToVault(val pane: Pane, val nodes: List<Node>) : Dlg
     data class ImageConvert(val pane: Pane, val nodes: List<Node>) : Dlg
     data class StripLocation(val pane: Pane, val nodes: List<Node>) : Dlg
+    data class Tag(val pane: Pane, val nodes: List<Node>) : Dlg
 }
 
 @Composable

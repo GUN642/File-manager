@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material.icons.outlined.VerticalSplit
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.outlined.StarBorder
@@ -268,6 +269,7 @@ private fun PaneHeader(
 
         val title = when {
             pane.search?.kind == ListKind.RECENT -> "Zuletzt"
+            pane.search?.kind == ListKind.TAG -> "Markiert"
             pane.search != null -> "Suche"
             pane.stack.size == 1 && pane.current is LocalNode &&
                 (pane.current as LocalNode).file.absolutePath == Storage.primaryRoot.absolutePath -> "Intern"
@@ -317,10 +319,39 @@ private fun PaneHeader(
         val dirs = items.count { it.isDirectory }
         val info = when {
             pane.search?.kind == ListKind.RECENT -> "${items.size} zuletzt geänderte Dateien · neueste zuerst"
+            pane.search?.kind == ListKind.TAG -> "${items.size} mit Markierung ${pane.search?.query}"
             pane.search != null -> "${items.size} Treffer für \"${pane.search?.query}\""
             else -> "$dirs Ordner · ${items.size - dirs} Dateien"
         }
-        Label(info, Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 8.dp))
+        Label(info, Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 4.dp))
+        FilterChips(vm, pane, settings)
+    }
+}
+
+/** Quick filters: only images, videos … and the colour marks used anywhere. */
+@Composable
+private fun FilterChips(vm: MainViewModel, pane: Pane, settings: AppSettings) {
+    val c = VoidTheme.colors
+    val usedColors = remember(settings.tags) { settings.tags.values.toSortedSet().toList() }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TypeFilter.entries.forEach { f ->
+            Pill(f.label, pane.typeFilter == f, onClick = { pane.typeFilter = if (pane.typeFilter == f) null else f })
+        }
+        if (pane.search?.kind != ListKind.TAG) {
+            usedColors.forEach { color ->
+                val on = pane.tagFilter?.first == color
+                Box(
+                    Modifier.size(30.dp).clip(CircleShape)
+                        .border(2.dp, if (on) c.text else Color.Transparent, CircleShape)
+                        .clickable { vm.toggleTagFilter(pane, color) }
+                        .padding(7.dp).clip(CircleShape).background(Tags.color(color) ?: c.divider),
+                )
+            }
+        }
     }
 }
 
@@ -419,6 +450,9 @@ private fun SelectionHeader(
                         MenuItem("Standortdaten entfernen", Icons.Outlined.LocationOff) {
                             more = false; onDialog(Dlg.StripLocation(pane, images))
                         }
+                    }
+                    if (selected.any { it is LocalNode }) {
+                        MenuItem("Markieren …", Icons.Outlined.Palette) { more = false; onDialog(Dlg.Tag(pane, selected)) }
                     }
                     MenuItem("An Proton Drive senden", Icons.Outlined.CloudUpload) {
                         more = false; launcher.sendToProton(selected); vm.clearSelection(pane)
@@ -528,7 +562,10 @@ private fun PaneList(
             when (pane.search?.kind) {
                 ListKind.RECENT -> EmptyState("Leer", "Keine kürzlich geänderten Dateien gefunden")
                 ListKind.SEARCH -> EmptyState("Nichts gefunden", "")
-                null -> EmptyState("Leer", "Dieser Ordner ist leer")
+                ListKind.TAG -> EmptyState("Leer", "Nichts mit dieser Markierung gefunden")
+                null -> if (pane.typeFilter != null || pane.tagFilter != null) {
+                    EmptyState("Nichts gefunden", "Keine passenden Dateien in diesem Ordner")
+                } else EmptyState("Leer", "Dieser Ordner ist leer")
             }
         settings.viewMode == ViewMode.GRID -> {
             val gridState = remember(listKey) { LazyGridState() }
@@ -558,6 +595,8 @@ private fun PaneList(
                     GridItem(
                         node, node.id in pane.selection, settings.thumbnails, onClick = { vm.openNode(pane, node) },
                         dropVm = if (node.isDirectory) vm else null,
+                        tag = settings.tags[node.id],
+                        folderSize = if (node.isDirectory) vm.folderSizes[node.id] else null,
                     )
                 }
             }
@@ -609,6 +648,8 @@ private fun PaneList(
                                         onClick = { vm.openNode(pane, node) },
                                         favorite = node.id in favorites,
                                         dropVm = if (node.isDirectory) vm else null,
+                                    tag = settings.tags[node.id],
+                                    folderSize = if (node.isDirectory) vm.folderSizes[node.id] else null,
                                     )
                                 }
                                 if (infoFor == node.id) SummaryCard(vm, node, compact)
@@ -626,6 +667,8 @@ private fun PaneList(
                                     favorite = node.id in favorites,
                                     isNew = markNew && node.lastModified > pane.newSince,
                                     dropVm = if (node.isDirectory) vm else null,
+                                    tag = settings.tags[node.id],
+                                    folderSize = if (node.isDirectory) vm.folderSizes[node.id] else null,
                                 )
                             }
                             if (infoFor == node.id) SummaryCard(vm, node, compact)
@@ -809,6 +852,8 @@ private fun FileRow(
     isNew: Boolean = false,
     /** Set for folders: files can be dropped onto the row. */
     dropVm: MainViewModel? = null,
+    tag: Int? = null,
+    folderSize: Pair<Long, Int>? = null,
 ) {
     val c = VoidTheme.colors
     var dropHover by remember { mutableStateOf(false) }
@@ -849,9 +894,14 @@ private fun FileRow(
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.Rounded.Star, "Favorit", tint = c.accent, modifier = Modifier.size(15.dp))
                 }
+                TagDot(tag)
             }
-            val meta = subtitle ?: if (node.isDirectory) formatDate(node.lastModified)
-            else "${formatSize(node.size)}  ·  ${formatDate(node.lastModified)}"
+            val meta = subtitle ?: when {
+                node.isDirectory && folderSize != null ->
+                    "${formatSize(folderSize.first)}  ·  ${folderSize.second} ${if (folderSize.second == 1) "Datei" else "Dateien"}  ·  ${formatDate(node.lastModified)}"
+                node.isDirectory -> formatDate(node.lastModified)
+                else -> "${formatSize(node.size)}  ·  ${formatDate(node.lastModified)}"
+            }
             Text(meta, style = MaterialTheme.typography.labelSmall, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -866,6 +916,8 @@ private fun GridItem(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
     dropVm: MainViewModel? = null,
+    tag: Int? = null,
+    folderSize: Pair<Long, Int>? = null,
 ) {
     val c = VoidTheme.colors
     var dropHover by remember { mutableStateOf(false) }
@@ -881,6 +933,9 @@ private fun GridItem(
     ) {
         Box {
             NodeIcon(node, 64.dp, thumbnails)
+            Tags.color(tag)?.let { color ->
+                Box(Modifier.align(Alignment.TopStart).size(14.dp).clip(CircleShape).background(color))
+            }
             if (selected) {
                 Box(
                     Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(c.accent),
@@ -894,7 +949,7 @@ private fun GridItem(
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
         Text(
-            if (node.isDirectory) "Ordner" else formatSize(node.size),
+            if (node.isDirectory) folderSize?.let { formatSize(it.first) } ?: "Ordner" else formatSize(node.size),
             style = MaterialTheme.typography.labelSmall, color = c.textMuted, maxLines = 1,
         )
     }

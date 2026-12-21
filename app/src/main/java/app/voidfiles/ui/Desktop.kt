@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SelectAll
 import androidx.compose.material.icons.outlined.Share
@@ -339,6 +340,9 @@ private fun NodeMenuItems(
             MenuItem(if (allFav) "Aus Favoriten entfernen" else "Zu Favoriten", if (allFav) Icons.Rounded.Star else Icons.Outlined.StarBorder) {
                 act { vm.toggleFavorite(favFiles); vm.clearSelection(pane) }
             }
+        }
+        if (selected.any { it is LocalNode }) {
+            MenuItem("Markieren …", Icons.Outlined.Palette) { act { onDialog(Dlg.Tag(pane, selected)) } }
         }
         if (single != null) {
             MenuItem("Eigenschaften", Icons.Outlined.Info, "Alt+Enter") { act { vm.showProperties(single) } }

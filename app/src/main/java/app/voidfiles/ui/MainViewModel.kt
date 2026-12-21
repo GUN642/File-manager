@@ -116,7 +116,7 @@ data class OpState(
 
 data class Clipboard(val nodes: List<Node>, val cut: Boolean)
 
-enum class ListKind { SEARCH, RECENT }
+enum class ListKind { SEARCH, RECENT, TAG }
 
 data class SearchState(
     val query: String,
@@ -705,12 +705,69 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 pane.shown = arrange(it, dir)
                 pane.error = null
                 pane.selection = pane.selection.filterTo(HashSet()) { id -> it.any { n -> n.id == id } }
+                measureFolders(pane, it)
             }.onFailure {
                 pane.raw = emptyList()
                 pane.shown = emptyList()
                 pane.error = it.message ?: "Ordner kann nicht gelesen werden"
             }
             pane.loading = false
+        }
+    }
+
+    // ------------------------------------------------------------------ folder sizes
+
+    /** Size and file count of folders, by path; filled in the background while a folder is shown. */
+    val folderSizes = androidx.compose.runtime.mutableStateMapOf<String, Pair<Long, Int>>()
+
+    private fun measureFolders(pane: Pane, items: List<Node>) {
+        pane.sizeJob?.cancel()
+        if (!current.folderSizes) return
+        val dirs = items.filter { it.isDirectory && it is LocalNode && it.id !in folderSizes }
+        if (dirs.isEmpty()) return
+        val folder = pane.current.id
+        pane.sizeJob = viewModelScope.launch(Dispatchers.IO) {
+            for (d in dirs) {
+                if (pane.current.id != folder) return@launch
+                val result = runCatching { fs.measure(d) }.getOrNull() ?: continue
+                withContext(Dispatchers.Main) { folderSizes[d.id] = result }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ colour marks
+
+    fun setTag(pane: Pane, nodes: List<Node>, color: Int?) {
+        val paths = nodes.filterIsInstance<LocalNode>().map { it.file.absolutePath }
+        if (paths.isEmpty()) {
+            message("Markierungen gibt es nur für Dateien auf dem Gerät"); return
+        }
+        update { this.setTag(paths, color) }
+        pane.selection = emptySet()
+        // Keep an open colour filter in step with the change.
+        pane.tagFilter?.let { (c, ids) -> pane.tagFilter = c to if (color == c) ids + paths else ids - paths.toSet() }
+        message(if (color == null) "Markierung entfernt" else "Markiert: ${app.voidfiles.ui.Tags.name(color)}")
+    }
+
+    /** Colour chip above the list: only items in this folder with that mark. */
+    fun toggleTagFilter(pane: Pane, color: Int) {
+        pane.tagFilter = if (pane.tagFilter?.first == color) null
+        else color to current.tags.filterValues { it == color }.keys
+    }
+
+    /** Lists everything that has the colour mark [color], wherever it is. */
+    fun showTagged(pane: Pane, color: Int) {
+        screen = Screen.FILES
+        pane.selection = emptySet()
+        pane.searchJob?.cancel()
+        val label = app.voidfiles.ui.Tags.name(color)
+        pane.search = SearchState(label, emptyList(), running = true, kind = ListKind.TAG)
+        val paths = current.tags.filterValues { it == color }.keys
+        pane.searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val nodes = paths.map { File(it) }.filter { it.exists() }.map { LocalNode.of(it) }
+            if (pane.search?.kind == ListKind.TAG && pane.search?.query == label) {
+                pane.search = SearchState(label, arrange(nodes), running = false, kind = ListKind.TAG)
+            }
         }
     }
 
@@ -1782,6 +1839,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 e.message ?: e.javaClass.simpleName
             }
             op = null
+            // Sizes may have changed; they are measured again on reload.
+            withContext(Dispatchers.Main) { folderSizes.clear() }
             val undo = nextUndo.also { nextUndo = null }
             if (result != null) message(result, if (ok) undo else null)
             withContext(NonCancellable + Dispatchers.Main) {

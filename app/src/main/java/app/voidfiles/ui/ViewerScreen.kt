@@ -38,6 +38,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -250,8 +251,10 @@ private fun TextViewer(vm: MainViewModel, node: Node) {
                     onValueChange = { text = it },
                     textStyle = TextStyle(fontFamily = MonoFont, fontSize = 13.sp, lineHeight = 19.sp, color = c.text),
                     cursorBrush = SolidColor(c.accent),
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+                        .onFocusChanged { vm.textFocus = it.isFocused },
                 )
+                DisposableEffect(Unit) { onDispose { vm.textFocus = false } }
             }
         }
     }

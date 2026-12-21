@@ -116,6 +116,14 @@ fun MainScreen(vm: MainViewModel, settings: AppSettings) {
         vm.keyHandler = handler@{ e ->
             if (e.action == KeyEvent.ACTION_UP) return@handler handledKeys.remove(e.keyCode)
             if (e.action != KeyEvent.ACTION_DOWN) return@handler false
+            // Quick look: Space or Esc closes the preview again.
+            if (vm.screen == Screen.VIEWER && !vm.textFocus &&
+                (e.keyCode == KeyEvent.KEYCODE_SPACE || e.keyCode == KeyEvent.KEYCODE_ESCAPE)
+            ) {
+                vm.closeViewer()
+                handledKeys += e.keyCode
+                return@handler true
+            }
             if (vm.screen != Screen.FILES || vm.textFocus || dlg != null || drawer.isOpen) return@handler false
             val handled = handleShortcut(vm, e, vm.dualVisible) { dlg = it }
             if (handled) handledKeys += e.keyCode
@@ -266,6 +274,12 @@ fun MainScreen(vm: MainViewModel, settings: AppSettings) {
             { dlg = null },
         ) {
             dlg = null; vm.moveToVault(d.pane, d.nodes)
+        }
+        is Dlg.Tag -> {
+            val marks = d.nodes.map { settings.tags[it.id] }.distinct()
+            TagDialog(d.nodes.size, marks.singleOrNull(), { dlg = null }) { color ->
+                dlg = null; vm.setTag(d.pane, d.nodes, color)
+            }
         }
         is Dlg.Sort -> {
             val folder = d.pane.current
@@ -697,6 +711,15 @@ private fun handleShortcut(vm: MainViewModel, e: KeyEvent, dual: Boolean, showDi
             return true
         }
         KeyEvent.KEYCODE_DEL -> { vm.back(); return true }
+        KeyEvent.KEYCODE_SPACE -> {
+            // Quick look like on a Mac: preview the selected file, Space again closes it.
+            val single = selected.singleOrNull()?.takeIf { !it.isDirectory } ?: return false
+            if (vm.previewKindOf(single) == null) {
+                vm.message("Für diesen Dateityp gibt es keine Vorschau"); return true
+            }
+            vm.openViewer(single, pane.visible)
+            return true
+        }
         KeyEvent.KEYCODE_ESCAPE -> {
             if (selected.isEmpty() && pane.search == null) return false
             if (selected.isNotEmpty()) vm.clearSelection(pane) else vm.back()

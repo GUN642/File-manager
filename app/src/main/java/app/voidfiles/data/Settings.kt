@@ -83,6 +83,10 @@ data class AppSettings(
     val mouseDesktop: Boolean = true,
     /** Short info (keywords, photo data …) under a selected file. */
     val fileSummary: Boolean = true,
+    /** Colour mark per path (index into the tag colours). */
+    val tags: Map<String, Int> = emptyMap(),
+    /** Show the size of folders in the list (computed in the background). */
+    val folderSizes: Boolean = true,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -115,6 +119,8 @@ class SettingsRepository(private val context: Context) {
         val newDots = booleanPreferencesKey("new_dots")
         val mouseDesktop = booleanPreferencesKey("mouse_desktop")
         val fileSummary = booleanPreferencesKey("file_summary")
+        val tags = stringSetPreferencesKey("tags")
+        val folderSizes = booleanPreferencesKey("folder_sizes")
     }
 
     private inline fun <reified T : Enum<T>> Preferences.enum(key: Preferences.Key<String>, default: T): T =
@@ -149,6 +155,11 @@ class SettingsRepository(private val context: Context) {
             newDots = p[K.newDots] ?: d.newDots,
             mouseDesktop = p[K.mouseDesktop] ?: d.mouseDesktop,
             fileSummary = p[K.fileSummary] ?: d.fileSummary,
+            tags = (p[K.tags] ?: emptySet()).mapNotNull { e ->
+                val color = e.substringBefore('\u0000').toIntOrNull() ?: return@mapNotNull null
+                e.substringAfter('\u0000') to color
+            }.toMap(),
+            folderSizes = p[K.folderSizes] ?: d.folderSizes,
         )
     }
 
@@ -222,6 +233,13 @@ class SettingsRepository(private val context: Context) {
     suspend fun setNewDots(v: Boolean) = context.dataStore.edit { it[K.newDots] = v }
     suspend fun setMouseDesktop(v: Boolean) = context.dataStore.edit { it[K.mouseDesktop] = v }
     suspend fun setFileSummary(v: Boolean) = context.dataStore.edit { it[K.fileSummary] = v }
+    suspend fun setFolderSizes(v: Boolean) = context.dataStore.edit { it[K.folderSizes] = v }
+
+    /** Gives [paths] the colour mark [color]; null removes the mark. */
+    suspend fun setTag(paths: Collection<String>, color: Int?) = context.dataStore.edit {
+        val rest = (it[K.tags] ?: emptySet()).filterNot { e -> e.substringAfter('\u0000') in paths }.toSet()
+        it[K.tags] = if (color == null) rest else rest + paths.map { p -> "$color\u0000$p" }
+    }
 
     suspend fun addCloudRoot(root: CloudRoot) = context.dataStore.edit {
         val cur = (it[K.cloudRoots] ?: emptySet()).filterNot { s -> CloudRoot.decode(s)?.uri == root.uri }.toSet()

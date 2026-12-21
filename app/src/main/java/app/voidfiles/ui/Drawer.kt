@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.SdCard
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Circle
 import androidx.compose.material.icons.outlined.Eject
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Folder
@@ -193,6 +194,16 @@ fun Drawer(
                 }
             }
 
+            val tagCounts = settings.tags.values.groupingBy { it }.eachCount().toSortedMap()
+            if (tagCounts.isNotEmpty()) {
+                Section("Markierungen")
+                tagCounts.forEach { (color, count) ->
+                    DrawerItem("${Tags.name(color)} · $count", Icons.Rounded.Circle, tint = Tags.color(color)) {
+                        vm.showTagged(vm.active, color); close()
+                    }
+                }
+            }
+
             Section("Cloud")
             settings.cloudRoots.forEach { root ->
                 DrawerItem(root.label, Icons.Outlined.Cloud, onLongClick = { removeRoot = root }) {
@@ -255,7 +266,13 @@ private fun Modifier.combinedClickableCompat(onLongClick: (() -> Unit)? = null, 
     this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
 
 @Composable
-private fun DrawerItem(text: String, icon: ImageVector, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+private fun DrawerItem(
+    text: String,
+    icon: ImageVector,
+    onLongClick: (() -> Unit)? = null,
+    tint: androidx.compose.ui.graphics.Color? = null,
+    onClick: () -> Unit,
+) {
     val c = VoidTheme.colors
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(50))
@@ -263,7 +280,7 @@ private fun DrawerItem(text: String, icon: ImageVector, onLongClick: (() -> Unit
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = c.textMuted, modifier = Modifier.size(22.dp))
+        Icon(icon, null, tint = tint ?: c.textMuted, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(16.dp))
         Text(text, color = c.text, style = MaterialTheme.typography.bodyLarge)
     }
