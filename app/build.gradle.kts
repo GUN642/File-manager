@@ -62,6 +62,11 @@ android {
     }
 }
 
+// pdfbox-android and smbj bring two builds of BouncyCastle with the same classes; keep the newer one.
+configurations.all {
+    exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
