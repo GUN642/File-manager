@@ -11,6 +11,7 @@ import android.os.storage.StorageVolume
 import kotlinx.coroutines.isActive
 import androidx.core.content.ContextCompat
 import app.voidfiles.data.StorageVolumeInfo
+import app.voidfiles.data.TextIndex
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
@@ -750,7 +751,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         pane.selection = emptySet()
         // Keep an open colour filter in step with the change.
         pane.tagFilter?.let { (c, ids) -> pane.tagFilter = c to if (color == c) ids + paths else ids - paths.toSet() }
-        message(if (color == null) "Markierung entfernt" else "Markiert: ${app.voidfiles.ui.Tags.name(color)}")
+        message(if (color == null) "Markierung entfernt" else "Markiert: ${Tags.name(color)}")
     }
 
     /** Colour chip above the list: only items in this folder with that mark. */
@@ -764,7 +765,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         screen = Screen.FILES
         pane.selection = emptySet()
         pane.searchJob?.cancel()
-        val label = app.voidfiles.ui.Tags.name(color)
+        val label = Tags.name(color)
         pane.search = SearchState(label, emptyList(), running = true, kind = ListKind.TAG)
         val paths = current.tags.filterValues { it == color }.keys
         pane.searchJob = viewModelScope.launch(Dispatchers.IO) {
@@ -1251,7 +1252,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ search
 
-    private val textIndex by lazy { app.voidfiles.data.TextIndex(getApplication(), fs) }
+    private val textIndex by lazy { TextIndex(getApplication(), fs) }
 
     /**
      * Searches below the folder shown in [pane]: file names, and with [Pane.contentSearch] also the text of
