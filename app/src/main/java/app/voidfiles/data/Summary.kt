@@ -52,6 +52,50 @@ object Summaries {
         }
     }
 
+    /** Whether [searchableText] can read something from this kind of file. */
+    fun isSearchable(node: Node): Boolean {
+        if (node.isDirectory) return false
+        val ext = node.extension
+        val mime = node.mimeType
+        return ext in officeExt || ext == "pdf" || mime.startsWith("image/") || mime.startsWith("text/") || ext in textExt
+    }
+
+    private val officeExt = setOf("docx", "docm", "dotx", "odt", "ods", "odp", "xlsx", "xlsm", "pptx", "epub")
+
+    /** The full text of a document, or the recognised text of a photo or scan – for the content search. */
+    fun searchableText(context: Context, fs: FileSystem, node: Node): String? {
+        val ext = node.extension
+        val mime = node.mimeType
+        return when {
+            ext == "pdf" -> pdfText(context, fs, node)
+            ext in setOf("docx", "docm", "dotx") -> zipXml(fs, node) { it == "word/document.xml" }
+            ext in setOf("odt", "ods", "odp") -> zipXml(fs, node) { it == "content.xml" }
+            ext in setOf("xlsx", "xlsm") -> zipXml(fs, node) { it == "xl/sharedStrings.xml" }
+            ext == "pptx" -> zipXml(fs, node) { it.startsWith("ppt/slides/slide") && it.endsWith(".xml") }
+            ext == "epub" -> zipXml(fs, node) { it.endsWith(".xhtml") || it.endsWith(".html") }
+            mime.startsWith("image/") -> Ocr.image(fs, node)
+            mime.startsWith("text/") || ext in textExt -> plainText(fs, node)
+            else -> null
+        }
+    }
+
+    private fun pdfText(context: Context, fs: FileSystem, node: Node): String? {
+        if (node.size > MAX_PDF) return null
+        PDFBoxResourceLoader.init(context.applicationContext)
+        val temp = node !is LocalNode
+        val file = fs.asLocalFile(node, context.cacheDir)
+        try {
+            val text = PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                if (doc.isEncrypted && !doc.currentAccessPermission.canExtractContent()) return null
+                val stripper = PDFTextStripper().apply { startPage = 1; endPage = minOf(doc.numberOfPages, 50) }
+                runCatching { stripper.getText(doc) }.getOrDefault("")
+            }
+            return text.ifBlank { runCatching { Ocr.pdf(file, pages = 5) }.getOrDefault("") }
+        } finally {
+            if (temp) file.delete()
+        }
+    }
+
     // ------------------------------------------------------------------ text sources
 
     private fun readLimited(input: InputStream, limit: Int = MAX_TEXT): String = input.use {
@@ -115,7 +159,13 @@ object Summaries {
                 val metaTitle = doc.documentInformation?.title?.trim()?.takeIf { it.length in 3..120 }
                 val pages = "${doc.numberOfPages} ${if (doc.numberOfPages == 1) "Seite" else "Seiten"}"
                 if (text.isBlank()) {
-                    return FileSummary(metaTitle, emptyList(), listOf("PDF · $pages", "Kein Text gefunden (vermutlich ein Scan)"))
+                    // A scan: read the first pages with text recognition.
+                    val ocr = runCatching { Ocr.pdf(file) }.getOrDefault("")
+                    if (wordRegex.findAll(ocr).count() >= 5) {
+                        val base = fromText(ocr, "PDF · $pages · Scan")
+                        return base.copy(title = metaTitle ?: base.title, facts = base.facts + "Text per Texterkennung gelesen")
+                    }
+                    return FileSummary(metaTitle, emptyList(), listOf("PDF · $pages", "Kein Text gefunden (Scan ohne lesbaren Text)"))
                 }
                 val base = fromText(text, "PDF · $pages")
                 return base.copy(title = metaTitle ?: base.title)
@@ -223,6 +273,12 @@ object Summaries {
             val camera = listOfNotNull(exif.getAttribute(ExifInterface.TAG_MAKE), exif.getAttribute(ExifInterface.TAG_MODEL))
                 .map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" ")
             if (camera.isNotEmpty()) facts += "Kamera: $camera"
+        }
+        // Text in the picture (a photographed letter, a screenshot …) gives the keywords.
+        val ocr = runCatching { Ocr.image(fs, node) }.getOrDefault("")
+        if (wordRegex.findAll(ocr).count() >= 6) {
+            val text = fromText(ocr, null)
+            return FileSummary(text.title, text.keywords, facts + "Enthält Text (per Texterkennung gelesen)")
         }
         return FileSummary(null, emptyList(), facts)
     }

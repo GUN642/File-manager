@@ -307,6 +307,17 @@ private fun PaneHeader(
                         } else false
                     },
             )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Pill("Auch im Inhalt", pane.contentSearch, onClick = {
+                    pane.contentSearch = !pane.contentSearch
+                    if (query.isNotBlank()) vm.search(pane, query)
+                })
+                Spacer(Modifier.width(10.dp))
+                Label(if (pane.contentSearch) "PDFs, Dokumente, Texte, Fotos & Scans" else "Nur Dateinamen")
+            }
             LaunchedEffect(focusSearch) {
                 if (focusSearch) {
                     runCatching { focus.requestFocus() }
@@ -320,6 +331,8 @@ private fun PaneHeader(
         val info = when {
             pane.search?.kind == ListKind.RECENT -> "${items.size} zuletzt geänderte Dateien · neueste zuerst"
             pane.search?.kind == ListKind.TAG -> "${items.size} mit Markierung ${pane.search?.query}"
+            pane.search != null && (pane.search?.scanned ?: 0) > 0 ->
+                "${items.size} Treffer für \"${pane.search?.query}\" · ${pane.search?.scanned} Dateien gelesen"
             pane.search != null -> "${items.size} Treffer für \"${pane.search?.query}\""
             else -> "$dirs Ordner · ${items.size - dirs} Dateien"
         }
@@ -662,7 +675,7 @@ private fun PaneList(
                             SwipeRow(swipe, { swipeLeft(node) }, { swipeRight(node) }) {
                                 FileRow(
                                     node, node.id in pane.selection, settings.thumbnails, compact,
-                                    subtitle = if (pane.search != null) parentHint(node) else null,
+                                    subtitle = if (pane.search != null) pane.search?.snippets?.get(node.id) ?: parentHint(node) else null,
                                     onClick = { vm.openNode(pane, node) },
                                     favorite = node.id in favorites,
                                     isNew = markNew && node.lastModified > pane.newSince,

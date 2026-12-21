@@ -123,6 +123,10 @@ data class SearchState(
     val results: List<Node>,
     val running: Boolean,
     val kind: ListKind = ListKind.SEARCH,
+    /** Content search: text around the match, by node id. */
+    val snippets: Map<String, String> = emptyMap(),
+    /** Content search: how many files have been read so far. */
+    val scanned: Int = 0,
 )
 
 /** A target folder whose path contains characters Android refuses (e.g. a line break in a folder name). */
@@ -1247,6 +1251,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ search
 
+    private val textIndex by lazy { app.voidfiles.data.TextIndex(getApplication(), fs) }
+
+    /**
+     * Searches below the folder shown in [pane]: file names, and with [Pane.contentSearch] also the text of
+     * documents and the recognised text of photos and scans.
+     */
     fun search(pane: Pane, query: String) {
         val q = query.trim()
         if (q.isEmpty()) {
@@ -1255,26 +1265,45 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         pane.searchJob?.cancel()
         val root = pane.current
         val showHidden = current.showHidden
+        val content = pane.contentSearch
         pane.search = SearchState(q, emptyList(), running = true)
         pane.searchJob = viewModelScope.launch(Dispatchers.IO) {
             val results = ArrayList<Node>()
+            val snippets = HashMap<String, String>()
+            var scanned = 0
             fun publish(running: Boolean) {
-                pane.search = SearchState(q, arrange(results.toList()), running)
+                pane.search = SearchState(q, arrange(results.toList()), running, snippets = HashMap(snippets), scanned = scanned)
             }
             var lastPublish = 0L
-            fun walk(dir: Node, depth: Int) {
-                if (results.size >= 1000 || depth > 32) return
-                val children = runCatching { fs.list(dir) }.getOrDefault(emptyList())
-                for (c in children) {
-                    if (!pane.searchActive(q)) return
-                    if (!showHidden && c.isHidden) continue
-                    if (c.name.contains(q, ignoreCase = true)) results += c
-                    if (c.isDirectory) walk(c, depth + 1)
-                }
+            fun maybePublish() {
                 val now = System.currentTimeMillis()
                 if (now - lastPublish > 300) {
                     lastPublish = now; publish(true)
                 }
+            }
+            fun walk(dir: Node, depth: Int) {
+                if (results.size >= 1000 || depth > 32) return
+                val children = runCatching { fs.list(dir) }.getOrDefault(emptyList())
+                for (c in children) {
+                    if (!pane.searchActive(q) || !isActive) return
+                    if (!showHidden && c.isHidden) continue
+                    if (c.name.contains(q, ignoreCase = true)) {
+                        results += c
+                    } else if (content && Summaries.isSearchable(c)) {
+                        scanned++
+                        val text = textIndex.textOf(c)
+                        val at = text?.indexOf(q, ignoreCase = true) ?: -1
+                        if (text != null && at >= 0) {
+                            results += c
+                            val from = (at - 40).coerceAtLeast(0)
+                            val to = (at + q.length + 60).coerceAtMost(text.length)
+                            snippets[c.id] = (if (from > 0) "… " else "") + text.substring(from, to) + (if (to < text.length) " …" else "")
+                        }
+                        maybePublish()
+                    }
+                    if (c.isDirectory) walk(c, depth + 1)
+                }
+                maybePublish()
             }
             walk(root, 0)
             if (pane.searchActive(q)) publish(false)

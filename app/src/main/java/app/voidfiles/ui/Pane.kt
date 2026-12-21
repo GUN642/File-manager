@@ -39,6 +39,9 @@ class Pane(initial: Node) {
     var cursor by mutableStateOf<String?>(null)
     var anchor: String? = null
 
+    /** Search also inside documents, photos and scans (text recognition). */
+    var contentSearch by mutableStateOf(false)
+
     /** Bumped by Ctrl+F to open the search field. */
     var searchRequest by mutableStateOf(0)
 

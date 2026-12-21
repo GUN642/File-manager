@@ -89,6 +89,8 @@ dependencies {
     implementation("com.github.junrar:junrar:7.5.5")
     // Reads the text of PDFs for the short file info.
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // On-device text recognition (photos, scans); the model is bundled, no download or internet needed.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
