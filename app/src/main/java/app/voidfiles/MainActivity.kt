@@ -57,10 +57,12 @@ class MainActivity : FragmentActivity() {
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
             VoidFilesTheme(settings.theme, settings.accent, settings.dotHeadings, settings.dotGrid) {
-                if (hasAccess) {
-                    MainScreen(vm, settings)
-                } else {
-                    PermissionScreen(onGrant = ::requestAccess)
+                androidx.compose.runtime.CompositionLocalProvider(app.voidfiles.ui.LocalFileBadges provides settings.fileBadges) {
+                    if (hasAccess) {
+                        MainScreen(vm, settings)
+                    } else {
+                        PermissionScreen(onGrant = ::requestAccess)
+                    }
                 }
             }
         }

@@ -87,6 +87,7 @@ data class AppSettings(
     val tags: Map<String, Int> = emptyMap(),
     /** Show the size of folders in the list (computed in the background). */
     val folderSizes: Boolean = true,
+    val fileBadges: Boolean = true,
 )
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
@@ -121,6 +122,7 @@ class SettingsRepository(private val context: Context) {
         val fileSummary = booleanPreferencesKey("file_summary")
         val tags = stringSetPreferencesKey("tags")
         val folderSizes = booleanPreferencesKey("folder_sizes")
+        val fileBadges = booleanPreferencesKey("file_badges")
     }
 
     private inline fun <reified T : Enum<T>> Preferences.enum(key: Preferences.Key<String>, default: T): T =
@@ -160,6 +162,7 @@ class SettingsRepository(private val context: Context) {
                 e.substringAfter('\u0000') to color
             }.toMap(),
             folderSizes = p[K.folderSizes] ?: d.folderSizes,
+            fileBadges = p[K.fileBadges] ?: d.fileBadges,
         )
     }
 
@@ -234,6 +237,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMouseDesktop(v: Boolean) = context.dataStore.edit { it[K.mouseDesktop] = v }
     suspend fun setFileSummary(v: Boolean) = context.dataStore.edit { it[K.fileSummary] = v }
     suspend fun setFolderSizes(v: Boolean) = context.dataStore.edit { it[K.folderSizes] = v }
+    suspend fun setFileBadges(v: Boolean) = context.dataStore.edit { it[K.fileBadges] = v }
 
     /** Gives [paths] the colour mark [color]; null removes the mark. */
     suspend fun setTag(paths: Collection<String>, color: Int?) = context.dataStore.edit {

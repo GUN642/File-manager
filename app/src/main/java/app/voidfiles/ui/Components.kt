@@ -125,13 +125,82 @@ private val thumbCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap) = value.byteCount
 }
 
+/** Whether files show their format as a coloured badge (PDF, DOCX …) instead of a plain outline icon. */
+val LocalFileBadges = androidx.compose.runtime.compositionLocalOf { true }
+
+/** Badge colour per file format, roughly the colours people know from the apps that make these files. */
+private fun badgeColor(ext: String, kind: Kind): Color = when (ext) {
+    "pdf" -> Color(0xFFE5252A)
+    "doc", "docx", "odt", "rtf", "pages" -> Color(0xFF2B6CD9)
+    "xls", "xlsx", "ods", "csv", "numbers" -> Color(0xFF1E8E4E)
+    "ppt", "pptx", "odp", "key" -> Color(0xFFE0582B)
+    "html", "htm", "mhtml" -> Color(0xFF1A73E8)
+    "epub", "mobi", "azw3" -> Color(0xFF7B5EA7)
+    "txt", "md", "log" -> Color(0xFF6B7785)
+    "json", "xml", "yml", "yaml" -> Color(0xFF8D6E63)
+    "apk", "apks", "xapk" -> Color(0xFF2E9E5B)
+    "vcf" -> Color(0xFF00897B)
+    "ics" -> Color(0xFFD84315)
+    else -> when (kind) {
+        Kind.ARCHIVE -> Color(0xFFE0A100)
+        Kind.AUDIO -> Color(0xFF9C4DCC)
+        Kind.VIDEO -> Color(0xFFD81B60)
+        Kind.IMAGE -> Color(0xFF00A3A3)
+        Kind.CODE -> Color(0xFF455A9C)
+        Kind.TEXT -> Color(0xFF6B7785)
+        else -> Color(0xFF5F6B78)
+    }
+}
+
+/** Coloured round badge with the file extension, like the system file manager. */
+@Composable
+private fun FormatBadge(name: String, kind: Kind, size: Dp) {
+    val ext = name.substringAfterLast('.', "").lowercase().takeIf { it.isNotEmpty() && it != name.lowercase() }
+    val label = (ext ?: "").uppercase().take(4)
+    Box(Modifier.fillMaxSize().background(badgeColor(ext ?: "", kind)), contentAlignment = Alignment.Center) {
+        if (label.isEmpty() || label.length > 4 || label.any { !it.isLetterOrDigit() }) {
+            Icon(iconFor(kind), null, tint = Color.White, modifier = Modifier.size(size * 0.46f))
+        } else {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val fontDp = size * when (label.length) { 1, 2 -> 0.34f; 3 -> 0.27f; else -> 0.22f }
+            Text(
+                label,
+                color = Color.White,
+                maxLines = 1,
+                style = androidx.compose.ui.text.TextStyle(
+                    fontSize = with(density) { fontDp.toSp() },
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified,
+                ),
+            )
+        }
+    }
+}
+
+/** The app icon inside an APK file, like the installer shows it. */
+private fun apkIcon(context: android.content.Context, path: String, px: Int): Bitmap? {
+    val pm = context.packageManager
+    val info = pm.getPackageArchiveInfo(path, 0) ?: return null
+    val app = info.applicationInfo ?: return null
+    app.sourceDir = path
+    app.publicSourceDir = path
+    val drawable = app.loadIcon(pm) ?: return null
+    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bmp)
+    drawable.setBounds(0, 0, px, px)
+    drawable.draw(canvas)
+    return bmp
+}
+
 /** Round file icon; shows a thumbnail for pictures and videos when enabled. */
 @Composable
 fun NodeIcon(node: Node, size: Dp, thumbnails: Boolean, modifier: Modifier = Modifier) {
     val c = VoidTheme.colors
     val kind = kindOf(node)
     val context = LocalContext.current
-    val wantThumb = thumbnails && (kind == Kind.IMAGE || kind == Kind.VIDEO)
+    val badges = LocalFileBadges.current
+    val isApk = kind == Kind.APK && node is LocalNode
+    val wantThumb = thumbnails && (kind == Kind.IMAGE || kind == Kind.VIDEO || isApk)
     val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }.coerceAtLeast(64)
     val key = "${node.id}:${node.lastModified}:$px"
     val thumb by produceState<Bitmap?>(null, key, wantThumb) {
@@ -146,7 +215,9 @@ fun NodeIcon(node: Node, size: Dp, thumbnails: Boolean, modifier: Modifier = Mod
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val bmp: Bitmap? = when (node) {
-                    is LocalNode -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    is LocalNode -> if (isApk) {
+                        apkIcon(context, node.file.absolutePath, px)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         if (kind == Kind.VIDEO) android.media.ThumbnailUtils.createVideoThumbnail(node.file, Size(px, px), null)
                         else android.media.ThumbnailUtils.createImageThumbnail(node.file, Size(px, px), null)
                     } else if (kind == Kind.IMAGE) {
@@ -166,12 +237,14 @@ fun NodeIcon(node: Node, size: Dp, thumbnails: Boolean, modifier: Modifier = Mod
             .size(size)
             .clip(shape)
             .background(if (kind == Kind.FOLDER) c.surfaceHigh else Color.Transparent)
-            .border(1.dp, if (kind == Kind.FOLDER) Color.Transparent else c.divider, shape),
+            .border(1.dp, if (kind == Kind.FOLDER || badges || thumb != null) Color.Transparent else c.divider, shape),
         contentAlignment = Alignment.Center,
     ) {
         val bmp = thumb
         if (bmp != null) {
             Image(bmp.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (badges && kind != Kind.FOLDER) {
+            FormatBadge(node.name, kind, size)
         } else {
             Icon(
                 iconFor(kind), null,

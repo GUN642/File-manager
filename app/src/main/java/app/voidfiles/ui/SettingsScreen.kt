@@ -110,7 +110,10 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
             Group("Design")
             Toggle("Dot-Matrix-Überschriften", "Pixelschrift im Nothing-Stil", s.dotHeadings) { v -> vm.update { setDotHeadings(v) } }
             Toggle("Punkteraster", "Dezentes Punktmuster in leeren Ordnern", s.dotGrid) { v -> vm.update { setDotGrid(v) } }
-            Toggle("Vorschaubilder", "Miniaturen für Bilder und Videos", s.thumbnails) { v -> vm.update { setThumbnails(v) } }
+            Toggle("Vorschaubilder", "Miniaturen für Bilder und Videos, App-Symbole für APKs", s.thumbnails) { v -> vm.update { setThumbnails(v) } }
+            Toggle("Farbige Dateisymbole", "Dateiformat als farbiges Kürzel anzeigen (PDF, DOCX, HTML …)", s.fileBadges) { v ->
+                vm.update { setFileBadges(v) }
+            }
             Toggle("Rasteransicht", "Kacheln statt Liste", s.viewMode == ViewMode.GRID) { v ->
                 vm.update { setViewMode(if (v) ViewMode.GRID else ViewMode.LIST) }
             }
