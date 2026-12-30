@@ -56,7 +56,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) vm.handleIntent(intent)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
-            VoidFilesTheme(settings.theme, settings.accent, settings.dotHeadings, settings.dotGrid) {
+            VoidFilesTheme(settings.theme, settings.accent, settings.font, settings.dotHeadings, settings.dotGrid) {
                 androidx.compose.runtime.CompositionLocalProvider(app.voidfiles.ui.LocalFileBadges provides settings.fileBadges) {
                     if (hasAccess) {
                         MainScreen(vm, settings)

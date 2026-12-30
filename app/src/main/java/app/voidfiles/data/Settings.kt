@@ -31,6 +31,9 @@ enum class Accent(val label: String, val argb: Long) {
     PINK("Pink", 0xFFFF4F8B),
 }
 
+/** Typeface of the whole app. */
+enum class AppFont(val label: String) { STANDARD("Standard"), CHAKRA_PETCH("Chakra Petch") }
+
 enum class SortBy(val label: String) { NAME("Name"), DATE("Datum"), SIZE("Größe"), TYPE("Typ") }
 
 enum class ViewMode { LIST, GRID }
@@ -53,6 +56,7 @@ data class CloudRoot(val uri: String, val label: String) {
 data class AppSettings(
     val theme: ThemeMode = ThemeMode.BLACK,
     val accent: Accent = Accent.RED,
+    val font: AppFont = AppFont.STANDARD,
     val dotHeadings: Boolean = true,
     val viewMode: ViewMode = ViewMode.LIST,
     val showHidden: Boolean = false,
@@ -96,6 +100,7 @@ class SettingsRepository(private val context: Context) {
     private object K {
         val theme = stringPreferencesKey("theme")
         val accent = stringPreferencesKey("accent")
+        val font = stringPreferencesKey("font")
         val dotHeadings = booleanPreferencesKey("dot_headings")
         val viewMode = stringPreferencesKey("view_mode")
         val showHidden = booleanPreferencesKey("show_hidden")
@@ -133,6 +138,7 @@ class SettingsRepository(private val context: Context) {
         AppSettings(
             theme = p.enum(K.theme, d.theme),
             accent = p.enum(K.accent, d.accent),
+            font = p.enum(K.font, d.font),
             dotHeadings = p[K.dotHeadings] ?: d.dotHeadings,
             viewMode = p.enum(K.viewMode, d.viewMode),
             showHidden = p[K.showHidden] ?: d.showHidden,
@@ -168,6 +174,7 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTheme(v: ThemeMode) = context.dataStore.edit { it[K.theme] = v.name }
     suspend fun setAccent(v: Accent) = context.dataStore.edit { it[K.accent] = v.name }
+    suspend fun setFont(v: AppFont) = context.dataStore.edit { it[K.font] = v.name }
     suspend fun setDotHeadings(v: Boolean) = context.dataStore.edit { it[K.dotHeadings] = v }
     suspend fun setViewMode(v: ViewMode) = context.dataStore.edit { it[K.viewMode] = v.name }
     suspend fun setShowHidden(v: Boolean) = context.dataStore.edit { it[K.showHidden] = v }

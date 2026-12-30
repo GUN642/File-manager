@@ -6,7 +6,7 @@ Ein minimalistischer Android-Dateimanager im Nothing-Stil.
 - Vollständige Dateiverwaltung: Kopieren, Verschieben, Umbenennen, Löschen, neue Ordner/Dateien, Mehrfachauswahl, Suche, Eigenschaften, Teilen, „Öffnen mit“
 - Papierkorb mit Wiederherstellen
 - Archive: ZIP (auch AES-verschlüsselt), 7z, TAR, TAR.GZ/BZ2/XZ, GZ, BZ2, XZ, RAR (bis RAR4) entpacken; ZIP erstellen (optional mit Passwort)
-- Designs: Schwarz (AMOLED), Graphit, Stahl, Papier, Weiß, System, Material You; sieben Akzentfarben; Dot-Matrix-Überschriften
+- Designs: Schwarz (AMOLED), Graphit, Stahl, Papier, Weiß, System, Material You; sieben Akzentfarben; Schriftart Standard oder Chakra Petch; Dot-Matrix-Überschriften
 - Querformat: zwei Ordner nebeneinander, Dateien per Pfeil kopieren/verschieben
 - Proton Drive: als Cloud-Ordner einbinden (sofern die Proton-App den Android-Speicherzugriff anbietet) und „An Proton Drive senden“
 

@@ -45,10 +45,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import app.voidfiles.BuildConfig
 import app.voidfiles.data.Accent
+import app.voidfiles.data.AppFont
 import app.voidfiles.data.AppSettings
 import app.voidfiles.data.ThemeMode
 import app.voidfiles.data.ViewMode
 import app.voidfiles.ui.theme.VoidTheme
+import app.voidfiles.ui.theme.family
 import app.voidfiles.ui.theme.headingStyle
 
 @Composable
@@ -105,6 +107,29 @@ fun SettingsScreen(vm: MainViewModel, s: AppSettings, onBack: () -> Unit) {
             }
             if (s.theme == ThemeMode.DYNAMIC) {
                 Label("Bei Material You kommt die Akzentfarbe vom Hintergrundbild.", Modifier.padding(top = 8.dp))
+            }
+
+            Group("Schriftart")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                AppFont.entries.forEach { f ->
+                    val shape = RoundedCornerShape(18.dp)
+                    Column(
+                        Modifier.clip(shape).background(c.surface)
+                            .border(2.dp, if (f == s.font) c.accent else c.divider, shape)
+                            .clickable { vm.update { setFont(f) } }
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                    ) {
+                        // Each tile previews its own typeface.
+                        Text("Aa 123", color = c.text, style = MaterialTheme.typography.titleLarge.copy(fontFamily = f.family))
+                        Text(
+                            f.label, color = if (f == s.font) c.text else c.textMuted,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = f.family),
+                        )
+                    }
+                }
+            }
+            if (s.dotHeadings) {
+                Label("Überschriften bleiben in Pixelschrift, solange \"Dot-Matrix-Überschriften\" an ist.", Modifier.padding(top = 8.dp))
             }
 
             Group("Design")

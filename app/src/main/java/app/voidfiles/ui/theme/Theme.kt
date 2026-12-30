@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import app.voidfiles.R
 import app.voidfiles.data.Accent
+import app.voidfiles.data.AppFont
 import app.voidfiles.data.ThemeMode
 
 @Immutable
@@ -62,17 +63,32 @@ val DotFont = FontFamily(
 
 val MonoFont = FontFamily(Font(R.font.space_mono, FontWeight.Normal))
 
+val ChakraFont = FontFamily(
+    Font(R.font.chakra_petch_regular, FontWeight.Normal),
+    Font(R.font.chakra_petch_medium, FontWeight.Medium),
+    Font(R.font.chakra_petch_semibold, FontWeight.SemiBold),
+    Font(R.font.chakra_petch_bold, FontWeight.Bold),
+)
+
+val AppFont.family: FontFamily
+    get() = when (this) {
+        AppFont.STANDARD -> FontFamily.Default
+        AppFont.CHAKRA_PETCH -> ChakraFont
+    }
+
 val LocalVoidColors = staticCompositionLocalOf {
     VoidColors(
         Color.Black, Color(0xFF111111), Color(0xFF1C1C1C), Color.White, Color(0xFF8A8A8A),
         Color(0xFF262626), Color(0xFFD71921), Color.White, Color(0x33D71921), Color(0xFF2A2A2A), true,
     )
 }
+val LocalFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
 val LocalDotHeadings = staticCompositionLocalOf { true }
 val LocalDotGrid = staticCompositionLocalOf { true }
 
 object VoidTheme {
     val colors: VoidColors @Composable get() = LocalVoidColors.current
+    val fontFamily: FontFamily @Composable get() = LocalFontFamily.current
     val dotHeadings: Boolean @Composable get() = LocalDotHeadings.current
     val dotGrid: Boolean @Composable get() = LocalDotGrid.current
 }
@@ -91,6 +107,7 @@ private fun palette(mode: ThemeMode, systemDark: Boolean): Triple<Color, Color, 
 fun VoidFilesTheme(
     mode: ThemeMode,
     accent: Accent,
+    font: AppFont,
     dotHeadings: Boolean,
     dotGrid: Boolean,
     content: @Composable () -> Unit,
@@ -163,21 +180,31 @@ fun VoidFilesTheme(
         }
     }
 
+    val family = font.family
+    val labels = if (font == AppFont.STANDARD) MonoFont else family
+    val headings = if (dotHeadings) DotFont else family
     val base = Typography()
     val typography = Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = if (dotHeadings) DotFont else FontFamily.Default),
-        headlineMedium = base.headlineMedium.copy(fontFamily = if (dotHeadings) DotFont else FontFamily.Default),
-        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Medium),
-        titleMedium = base.titleMedium,
-        bodyLarge = base.bodyLarge,
-        bodyMedium = base.bodyMedium,
-        labelSmall = TextStyle(fontFamily = MonoFont, fontSize = 11.sp, letterSpacing = 0.6.sp),
-        labelMedium = TextStyle(fontFamily = MonoFont, fontSize = 12.sp, letterSpacing = 0.8.sp),
-        labelLarge = base.labelLarge.copy(fontFamily = MonoFont, letterSpacing = 1.sp),
+        displayLarge = base.displayLarge.copy(fontFamily = headings),
+        displayMedium = base.displayMedium.copy(fontFamily = family),
+        displaySmall = base.displaySmall.copy(fontFamily = family),
+        headlineLarge = base.headlineLarge.copy(fontFamily = family),
+        headlineMedium = base.headlineMedium.copy(fontFamily = headings),
+        headlineSmall = base.headlineSmall.copy(fontFamily = family),
+        titleLarge = base.titleLarge.copy(fontFamily = family, fontWeight = FontWeight.Medium),
+        titleMedium = base.titleMedium.copy(fontFamily = family),
+        titleSmall = base.titleSmall.copy(fontFamily = family),
+        bodyLarge = base.bodyLarge.copy(fontFamily = family),
+        bodyMedium = base.bodyMedium.copy(fontFamily = family),
+        bodySmall = base.bodySmall.copy(fontFamily = family),
+        labelSmall = TextStyle(fontFamily = labels, fontSize = 11.sp, letterSpacing = 0.6.sp),
+        labelMedium = TextStyle(fontFamily = labels, fontSize = 12.sp, letterSpacing = 0.8.sp),
+        labelLarge = base.labelLarge.copy(fontFamily = labels, letterSpacing = 1.sp),
     )
 
     CompositionLocalProvider(
         LocalVoidColors provides colors,
+        LocalFontFamily provides family,
         LocalDotHeadings provides dotHeadings,
         LocalDotGrid provides dotGrid,
     ) {
@@ -185,10 +212,10 @@ fun VoidFilesTheme(
     }
 }
 
-/** Heading style: dot-matrix when enabled, otherwise a clean grotesk. */
+/** Heading style: dot-matrix when enabled, otherwise the chosen app font. */
 @Composable
 fun headingStyle(size: Int): TextStyle = if (VoidTheme.dotHeadings) {
     TextStyle(fontFamily = DotFont, fontWeight = FontWeight.Bold, fontSize = size.sp, letterSpacing = 1.sp)
 } else {
-    TextStyle(fontWeight = FontWeight.SemiBold, fontSize = (size * 0.85f).sp, letterSpacing = 0.sp)
+    TextStyle(fontFamily = VoidTheme.fontFamily, fontWeight = FontWeight.SemiBold, fontSize = (size * 0.85f).sp, letterSpacing = 0.sp)
 }

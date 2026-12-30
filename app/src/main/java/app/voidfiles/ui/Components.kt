@@ -168,6 +168,7 @@ private fun FormatBadge(name: String, kind: Kind, size: Dp) {
                 color = Color.White,
                 maxLines = 1,
                 style = androidx.compose.ui.text.TextStyle(
+                    fontFamily = VoidTheme.fontFamily,
                     fontSize = with(density) { fontDp.toSp() },
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified,
